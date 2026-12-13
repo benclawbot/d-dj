@@ -126,3 +126,80 @@ test('launch stays silent just before the next bar with the screenshot track tem
  clock.currentTime=boundary;
  assert.equal(engine.state('B').playing,true);
 });
+
+test('cancel, leader pause, seek and cue restore the queued deck’s original speed and cue point',()=>{
+ for(const cancel of [e=>e.toggleAutoPlay('B'),e=>e.pause('A'),e=>e.seek('A',6),e=>e.cue('A')]){
+  const {clock,engine}=setup({},{pos:4.22,rate:1.04});
+  engine.toggleAutoPlay('A');clock.currentTime=1.23;
+  assert.equal(engine.toggleAutoPlay('B'),'armed');
+  clock.currentTime=1.5;
+  engine.setRate('A',1.05);
+  cancel(engine);
+  clock.currentTime=4;
+  const b=engine.state('B');
+  assert(!b.playing && !b.armed && b.sync==='off');
+  nearly(b.position,4.22);
+  nearly(b.rate,1.04);
+ }
+});
+test('a short or off-bar loop introduced during countdown cannot launch a stale voice',()=>{
+ for(const [deck,beats,time] of [['A',2,1.2],['B',1,1.3],['A',4,1.65]]){
+  const {clock,engine}=setup();
+  engine.toggleAutoPlay('A');clock.currentTime=1.11;
+  assert.equal(engine.toggleAutoPlay('B'),'armed');
+  clock.currentTime=time;
+  engine.loop(deck,beats);
+  assert.equal(engine.state('B').armed,false);
+  clock.currentTime=4;
+  assert.equal(engine.state('B').playing,false);
+  assert.equal(engine.state('B').sync,'off');
+  assert.equal(engine.state('A').playing,true);
+  assert.equal(engine.state(deck).loop.beats,beats);
+  assert.equal(engine.toggleAutoPlay('B'),'loop');
+ }
+});
+test('a bar-aligned loop during countdown keeps the planned launch and matching speed',()=>{
+ for(const deck of ['A','B']){
+  const {clock,engine}=setup();
+  engine.toggleAutoPlay('A');clock.currentTime=1.2;
+  engine.toggleAutoPlay('B');
+  engine.loop(deck,4);
+  assert.equal(engine.state('B').armed,true);
+  clock.currentTime=3.01;
+  assert.equal(engine.state('B').sync,'locked');
+  nearly(engine.state('B').effectiveBpm,120);
+  nearly(engine.state('B').position,.1+.01*120/128);
+ }
+});
+test('a rate change outside the sync range cancels the pending voice instead of throwing',()=>{
+ const {clock,engine}=setup({bpm:160},{bpm:50});
+ engine.toggleAutoPlay('A');clock.currentTime=1.2;
+ assert.equal(engine.toggleAutoPlay('B'),'armed');
+ assert.doesNotThrow(()=>engine.setRate('A',1.3));
+ clock.currentTime=4;
+ assert.equal(engine.state('B').playing,false);
+ assert.equal(engine.state('B').sync,'off');
+ nearly(engine.state('B').rate,1);
+});
+test('an ended incoming track restarts on its first downbeat instead of replaying a short tail',()=>{
+ const {clock,engine,capture}=setup({},{buffer:{duration:90.32},pos:90.32});
+ engine.toggleAutoPlay('A');clock.currentTime=1.2;
+ assert.equal(engine.toggleAutoPlay('B'),'armed');
+ nearly(capture.at(-1).pos,.1);
+});
+
+test('canceling a scheduled Roll before its boundary silences the pending voice immediately',()=>{
+ const {clock,engine}=setup();
+ const calls=[];
+ const gain={
+  cancelScheduledValues:()=>{},
+  setValueAtTime:(v,t)=>calls.push(['set',v,t]),
+  setTargetAtTime:(v,t)=>calls.push(['fade',v,t])};
+ engine.toggleAutoPlay('A');
+ clock.currentTime=1.2;
+ engine.toggleAutoPlay('B');
+ engine.decks.B.roll={start:3,out:{gain},source:{stop:t=>calls.push(['stop',t])}};
+ clock.currentTime=2.999;
+ engine.toggleAutoPlay('B');
+ assert.deepEqual(calls,[['set',0,2.999],['stop',2.999]]);
+});

@@ -1,5 +1,5 @@
-import { Engine } from './engine.js?v=11'
-import { library } from './library.js'
+import { Engine } from './engine.js?v=12'
+import { library } from './library.js?v=12'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -36,12 +36,21 @@ let nextDeck = 'A'
 const knobs = new Map()
 let zoom = 1, toastTimer = 0, frame = 0, source = 'all', sortBy = 0, lastFXPanel = 'fx', lastTake = null
 
-function toast(text, delay = 2100) {
+// Only remove a queued-entry notice if it still belongs to this deck.
+let queueNotice = null
+function toast(text, delay = 2100, queueId = null) {
+  queueNotice = queueId
   const el = $('#toast')
   el.textContent = text
   el.hidden = false
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => {el.hidden = true}, delay)
+  toastTimer = setTimeout(() => {el.hidden = true;queueNotice=null}, delay)
+}
+function clearQueueNotice(id) {
+  if(queueNotice!==id)return
+  clearTimeout(toastTimer)
+  $('#toast').hidden=true
+  queueNotice=null
 }
 function report(error) { toast(error?.message || String(error) || 'Could not complete that action.', 3900) }
 function handle(fn) { return (...args) => { try {const pending = fn(...args); pending?.catch?.(report)} catch(e) { report(e) } } }
@@ -84,12 +93,14 @@ function build(id) {
     return el
   }
   const lane = append('#bridge','lane',`
-    <button class="lane-head" data-action="browse" aria-label="Open library for deck ${id}">
-      <span class="flag">${id}</span><span class="track-name"><span class="title">Loading crate…</span><span class="track-artist"></span></span>
-      <span class="grid-hint" hidden>Sync needs beat 1</span>
+    <div class="lane-head">
+      <button class="lane-browse" data-action="browse" aria-label="Open library for deck ${id}">
+        <span class="flag">${id}</span><span class="track-name"><span class="title">Loading crate…</span><span class="track-artist"></span></span>
+      </button>
+      <button class="grid-hint" data-action="editgrid" aria-label="Set up beat 1 on deck ${id}" aria-controls="grid" hidden>Sync needs beat 1</button>
       <span class="bar">—</span><span class="pitch">0.0%</span><span class="bpm"><span>—</span><small>BPM</small></span>
       <span class="time"><span class="elapsed"></span><span class="remain">−0:00</span></span>
-    </button>
+    </div>
     <canvas class="wave" role="slider" tabindex="0" aria-label="Deck ${id} waveform, drag to scrub" aria-valuemin="0"></canvas>
     <canvas class="mini" role="slider" tabindex="0" aria-label="Deck ${id} overview, tap to seek" aria-valuemin="0"></canvas>
     <div class="analysis" hidden>
@@ -140,7 +151,13 @@ function build(id) {
     engine.set(id,'volume',v)
     d.readout.textContent=v?Math.round(20*Math.log10(v))+' dB':'−∞'
   })
-  bind(d.rate,'input',()=>{ if(!ready(id))return;engine.setRate(id,1+(+d.rate.value/100)); updateControls(id) })
+  bind(d.rate,'input',()=>{
+    if(!ready(id))return
+    engine.setRate(id,1+(+d.rate.value/100))
+    // The linked deck's speed may also have changed. Paint both rates in
+    // the next animation frame, not every pad, knob and meter per input.
+    wake()
+  })
   bind(d.gridBpm,'change',()=>{
     const v=d.gridBpm.valueAsNumber
     if(v>=35 && v<=320) fixGrid(id,v,engine.state(id).offset)
@@ -207,7 +224,9 @@ function bindKnob(id, knob) {
     } else tapped=0
     active=null
   })
-  for(const event of ['lostpointercapture','pointercancel'])bind(knob,event,()=>{active=null})
+  for(const event of ['lostpointercapture','pointercancel'])bind(knob,event,ev=>{
+    if(active?.pointer===ev.pointerId)active=null
+  })
   bind(knob,'keydown',ev=>{
     if(knob.getAttribute('aria-disabled')==='true')return
     const step=isFx||key==='filter'?.02:1
@@ -261,19 +280,28 @@ function fixGrid(id,bpm,offset,confirm=false) {
   updateControls(id)
   if(s.gridReady)library.update(decks[id].track,{...s,manualGrid:true}).catch(report)
 }
+function showGrid(id) {
+  choosePanel('grid')
+  const origin=$('[data-action=origin]',decks[id].grid)
+  origin.focus({preventScroll:true})
+}
 function action(id,cmd,btn) {
   const d=decks[id],s=engine.state(id)
   if(cmd==='browse'){openLibrary(id);return}
   if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id))return
   if(cmd==='play')unlock()
   switch(cmd){
+    case 'editgrid':
+      showGrid(id)
+      toast(`Deck ${id} · Line up a bar's first beat with the white line, then tap Set beat 1.`,4200)
+      return
     case 'play':{
       const mode=engine.toggleAutoPlay(id)
       if(mode==='grid'){
         const unresolved=s.gridReady?other(id):id
-        choosePanel('grid')
+        showGrid(unresolved)
         toast(`Set beat 1 on deck ${unresolved}, then press Play on ${id} to start on the next bar.`,5200)
-      } else if(mode==='armed')toast(`${id} · Queued for the next bar`,1800)
+      } else if(mode==='armed')toast(`${id} · Queued for the next bar`,1800,id)
       else if(mode==='loop')toast('Exit the off-bar loop, then press Play again.')
       else if(mode==='range')toast('The decks are too far apart in tempo to sync.')
       else if(mode==='ending')toast('The playing track ends before its next bar.')
@@ -338,8 +366,6 @@ function updateControls(id) {
   put(lp,beatSize(d.loop)+(d.loop===1?' beat':' beats'));press(lp,s.loop)
   get(d.pads,'half').disabled=d.loop<=.125;get(d.pads,'double').disabled=d.loop>=32
   put($('.cue-readout',d.pads),fmt(s.cue))
-  put($('.percent',d.grid),sign((s.rate-1)*100)+'%')
-  d.rate.value=(s.rate-1)*100
   if(document.activeElement!==d.gridBpm)d.gridBpm.value=s.loaded?number(s.bpm):''
   const on=get(d.fx,'fx')
   put(on,s.fx.enabled?'FX ON':'FX OFF');press(on,s.fx.enabled)
@@ -363,6 +389,7 @@ function updateAvailability(d,s) {
   d.play.disabled=!available
   d.cue.disabled=!available
   d.hint.hidden=!needsGrid
+  d.grid.classList.toggle('needs-grid',needsGrid)
   d.lane.classList.toggle('needs-grid',needsGrid)
   d.lane.classList.toggle('analyzing',loading)
   d.analysis.hidden=!loading
@@ -557,8 +584,8 @@ function bindWave(id,el) {
   const d=decks[id]
   let drag
   const seek=ev=>{
-    const s=engine.state(id)
     if(!drag || ev.pointerId!==drag.pointer || drag.request!==d.request || d.loading)return
+    const s=engine.state(id)
     const value=el===d.mini ? ((ev.clientX-drag.rect.left)/drag.rect.width)*s.duration :
       drag.at+(drag.x-ev.clientX)/drag.scale
     engine.seek(id,clamp(value,0,s.duration))
@@ -572,8 +599,8 @@ function bindWave(id,el) {
     if(el===d.mini)seek(ev)
   })
   bind(el,'pointermove',seek)
-  for(const event of ['pointerup','pointercancel','lostpointercapture'])bind(el,event,()=>{
-    if(drag){drag=null;updateControls(id);updateControls(other(id))}
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])bind(el,event,ev=>{
+    if(drag?.pointer===ev.pointerId){drag=null;updateControls(id);updateControls(other(id))}
   })
   bind(el,'keydown',ev=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(ev.key))return
@@ -589,8 +616,25 @@ function resize() {
     d.screen=resizeCanvas(d.wave);d.strip=resizeCanvas(d.mini);d.cache=null;d.tiles=null;invalidate(d)
   }
 }
+function showTempo(d,rate) {
+  const percent=(rate-1)*100
+  const label=sign(percent)+'%'
+  put(d.pitch,label)
+  put($('.percent',d.grid),label)
+  // A synced track may be outside the regular ±16% manual pitch range.
+  // Don't shrink a wide slider under the user's finger, or allow a rate
+  // below the engine's 0.25x minimum for very large positive matches.
+  const range=Math.max(16,Math.ceil(Math.abs(percent)-1e-9))
+  const current=Number(d.rate.max)
+  if(range>current || (range<current && document.activeElement!==d.rate && !d.rate.matches(':active'))){
+    d.rate.min=String(-Math.min(75,range));d.rate.max=String(range)
+  }
+  d.rate.value=String(percent)
+  d.rate.setAttribute('aria-valuetext',label)
+}
 function render(id,s) {
   const d=decks[id]
+  if(!s.armed)clearQueueNotice(id)
   if(d.loading || s.loading){
     if(d.peak!==0){d.peak=0;d.led.style.clipPath='inset(100% 0 0 0)'}
     d.wasPlaying=d.wasArmed=d.dirty=false
@@ -614,7 +658,7 @@ function render(id,s) {
       d.beat=beat
     }
     if(d.dirty || d.shownBpm!==s.effectiveBpm || d.shownRate!==s.rate){
-      put(d.pitch,sign((s.rate-1)*100)+'%')
+      showTempo(d,s.rate)
       put(d.bpm,s.loaded?(s.confidence<.13?'~':'')+s.effectiveBpm.toFixed(1):'—')
       d.shownBpm=s.effectiveBpm;d.shownRate=s.rate
     }
@@ -716,8 +760,8 @@ function titleFor(id) {
   put(d.title,t ? t.title:'Choose a track')
   put(d.artist,t?.artist||'')
   const label=t ? t.title+' · '+t.artist : 'Empty deck'
-  d.lane.querySelector('button').title=label
-  d.lane.querySelector('button').setAttribute('aria-label',`${id}: ${label}. Open library.`)
+  d.lane.querySelector('.lane-browse').title=label
+  d.lane.querySelector('.lane-browse').setAttribute('aria-label',`${id}: ${label}. Open library.`)
   invalidate(d)
 }
 // Read transport state at the tap, not when the list was last rendered.
@@ -908,7 +952,7 @@ function master(value) {
 }
 function keyCommand(ev) {
   if(ev.defaultPrevented||ev.repeat||ev.ctrlKey||ev.altKey||ev.metaKey||$('dialog[open]')||
-    ev.target.matches('input,textarea,select,[contenteditable],[role=slider]'))return
+    ev.target.matches('input:not([type=range]),textarea,select,[contenteditable]'))return
   const key=ev.key.toLowerCase()
   if(key==='c')cross(0)
   const pair={a:['A','play'],s:['A','cue'],l:['B','play'],k:['B','cue']}[key]
@@ -922,7 +966,11 @@ function setup() {
   bind(desktop,'change',()=>choosePanel(desktop.matches?lastFXPanel:'mix'))
   bind(station,'click',ev=>{
     const target=ev.target.closest('button')
-    if(!target)return
+    if(!target){
+      const head=ev.target.closest('.lane-head')
+      if(head)openLibrary(head.closest('[data-deck]').dataset.deck)
+      return
+    }
     const id=target.closest('[data-deck]')?.dataset.deck
     if(target.dataset.panel){choosePanel(target.dataset.panel);return}
     if(target.dataset.source){setSource(target.dataset.source);return}

@@ -147,3 +147,19 @@ test('worker cancellation frees the worker and restores the original deck',async
   assert(e.state('A').gridReady && !e.state('A').loading)
   assert.equal(e.state('A').bpm,123)
 })
+
+test('a checked catalog bar is used only for matching web audio bytes',async t=>{
+  const payload=Uint8Array.of(18,91,65,1)
+  const audioDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',payload)),x=>x.toString(16).padStart(2,'0')).join('')
+  const matched={source:'web',bpm:120,offset:.33,confidence:1,gridStatus:'bar-checked',audioDigest}
+  const e=deckEngine(), audio=buffer()
+  e.ctx.decodeAudioData=async()=>audio
+  t.mock.method(globalThis,'fetch',async path=>new Response(path.endsWith('checked.mp3')?payload:Uint8Array.of(18,91,65,2)))
+  const state=await e.load('A','https://example.invalid/checked.mp3',matched)
+  assert(state.gridReady && !state.manualGrid)
+  assert(Math.abs(state.offset-.33)<1e-8)
+  const altered=await e.load('B','https://example.invalid/replaced.mp3',matched)
+  assert(Math.abs(altered.offset-.33)>.05)
+  const local=await e.load('B',payload,matched)
+  assert(Math.abs(local.offset-.33)>.05)
+})

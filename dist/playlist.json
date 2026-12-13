@@ -57,7 +57,7 @@
     "id": "saint-nicholas-acid",
     "url": "music/saint-nicholas-acid.mp3",
     "duration": 136.170213,
-    "offset": 0.08941,
+    "offset": 0,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Saint Nicholas (Acid Mix) by Eliana Noé · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -65,8 +65,8 @@
     "gainDb": -7.7,
     "sourceSha256": "c3d63c425333f697da1bcd1560125d2d58dc0ce78d511816b89b602b3023d8d2",
     "sha256": "891d2e18bc3cee870af551b2d2e9b9916bbf9e9805c75a6991ff3959fddddda8",
-    "confidence": 0.275,
-    "gridStatus": "kick-checked"
+    "confidence": 1,
+    "gridStatus": "bar-checked"
   },
   {
     "artist": "Darksider (ARG)",

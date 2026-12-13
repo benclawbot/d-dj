@@ -1,0 +1,113 @@
+// Exercise the real deck UI controller with isolated DOM and engine stand-ins.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
+const src=readFileSync(new URL('../dist/app.js',import.meta.url),'utf8')
+  .replace(/^import .*$/gm,'').replace(/boot\(\)\.catch\(report\)\s*$/,'')
+function element(){
+  return {
+    attrs:{}, style:{}, classList:{toggle(){}},events:{}, textContent:'',
+    setAttribute(k,v){this.attrs[k]=String(v)},focus(){this.focused=true},
+    addEventListener(k,v){this.events[k]=v}, matches(){return false},
+    setPointerCapture(){},getBoundingClientRect:()=>({left:0,width:390})
+  }
+}
+function setup(){
+  const toast=element(),station=element(),clicks=[],seeks=[]
+  station.dataset={}
+  const states={},engine={
+    state:id=>states[id],unlock:async()=>{},mode:'grid',
+    toggleAutoPlay(id){clicks.push(id);return this.mode},
+    seek:(id,t)=>seeks.push([id,t])
+  }
+  const sandbox={
+    Engine:class {constructor(){return engine}},navigator:{},
+    document:{querySelector:q=>({'#station':station,'#toast':toast})[q],querySelectorAll:()=>[]},
+    matchMedia:()=>({matches:false}),requestAnimationFrame:()=>1,setTimeout:()=>1,clearTimeout(){}
+  }
+  runInNewContext(src+`
+    updateControls=()=>{}
+    detailed=overview=()=>{}
+    Object.assign(globalThis,{decks,keyCommand,action,render,bindWave,toast})
+  `,sandbox)
+  for(const id of ['A','B']){
+    states[id]={loaded:true,gridReady:true,armed:false,playing:false,bpm:120,rate:1,effectiveBpm:120,
+      offset:0,position:3,duration:60,level:0,sync:'off',confidence:1}
+    const d=sandbox.decks[id]={screen:{w:390},request:1}
+    for(const k of 'grid led play bpm pitch percent origin bar elapsed remain wave mini rate'.split(' '))d[k]=element()
+    d.grid.querySelector=q=>({'.percent':d.percent,'[data-action=origin]':d.origin})[q]
+    d.rate.min='-16';d.rate.max='16'
+  }
+  return {...sandbox,notice:toast,station,states,engine,clicks,seeks}
+}
+test('Grid warning is separate from the track picker; blocked Play focuses the unresolved deck',()=>{
+  const {decks,action,states,station,notice,clicks}=setup()
+  assert.match(src,/class="lane-browse"[^>]*data-action="browse"[^]*?<\/button>\s*<button class="grid-hint" data-action="editgrid"/)
+  states.B.gridReady=false
+  action('B','editgrid')
+  assert.equal(station.dataset.panel,'grid')
+  assert(decks.B.origin.focused && !decks.A.origin.focused)
+  assert.equal(clicks.length,0)
+  states.B.gridReady=true
+  states.A.gridReady=false
+  action('B','play')
+  assert(decks.A.origin.focused)
+  assert.match(notice.textContent,/Set beat 1 on deck A/)
+})
+test('A follower changing rate without a control refresh keeps its Grid and deck in sync',()=>{
+  const {render,decks,states,document}=setup(),d=decks.B,s=states.B
+  const rate=v=>{s.rate=v;s.effectiveBpm=s.bpm*v;render('B',s)}
+  rate(1);rate(1.19)
+  assert.equal(d.percent.textContent,'+19.0%')
+  assert.equal(d.pitch.textContent,d.percent.textContent)
+  assert.equal(d.rate.attrs['aria-valuetext'],d.percent.textContent)
+  assert.equal(d.rate.max,'19')
+  assert(Math.abs(+d.rate.value-19)<.001)
+  document.activeElement=d.rate
+  rate(.92)
+  assert.equal(d.rate.max,'19','range must not contract mid-gesture')
+  document.activeElement=null
+  rate(1)
+  assert.equal(d.rate.max,'16')
+  rate(2)
+  assert.equal(d.rate.min,'-75')
+  assert.equal(d.rate.max,'100')
+})
+test('A queued notification clears at launch or cancellation, not on the other deck',()=>{
+  const {engine,action,notice,states,render,toast}=setup()
+  engine.mode='armed'
+  for(const playing of [true,false]){
+    action('B','play')
+    render('A',states.A)
+    assert.match(notice.textContent,/Queued/)
+    assert(!notice.hidden)
+    render('B',{...states.B,playing})
+    assert(notice.hidden)
+  }
+  action('B','play')
+  toast('Something else')
+  render('B',states.B)
+  assert(!notice.hidden)
+})
+test('A second finger lifting does not cancel a waveform drag',()=>{
+  const {decks,bindWave,seeks}=setup(),el=decks.A.wave
+  bindWave('A',el)
+  const ev={pointerId:1,button:0,clientX:50}
+  el.events.pointerdown(ev)
+  el.events.pointerup({pointerId:2})
+  el.events.pointermove({...ev,clientX:40})
+  assert.equal(seeks.length,1)
+  assert.equal(seeks[0][0],'A')
+  assert(seeks[0][1]>3)
+  el.events.pointercancel(ev)
+  el.events.pointermove({...ev,clientX:30})
+  assert.equal(seeks.length,1)
+})
+test('Transport shortcuts work after a knob or fader drag, not while editing BPM',()=>{
+  const {keyCommand,engine,clicks}=setup()
+  engine.mode='off'
+  for(const matches of [q=>q.includes('[role=slider]'),q=>q.includes('input,'),q=>q.includes('input')])
+    keyCommand({key:'l',target:{matches}})
+  assert.deepEqual(clicks,['B','B'])
+})

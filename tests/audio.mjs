@@ -139,19 +139,34 @@ for (const type of ['echo','pingpong','reverb','flanger','phaser','gate','crush'
 {
 const sr=44100, ctx=new OfflineAudioContext(2,sr*22,sr), e=new Engine(ctx)
 const catalog=JSON.parse(readFileSync(new URL('../dist/playlist.json',import.meta.url),'utf8'))
-// A full mix requires two tracks with detectable bar starts; uncertain tracks
-// are covered by the engine's separate review and correction tests.
-const tracks=['bang','echoes-of-freedom','perseverance'].map(id=>catalog.find(t=>t.id===id))
+// Recreate the exact pair from the reported sync issue, including the
+// pinned grid's byte verification through the real browser-style load path.
+const tracks=['bang','saint-nicholas-acid','perseverance'].map(id=>catalog.find(t=>t.id===id))
 const getAudio=t=>new Blob([readFileSync(new URL('../dist/'+t.url,import.meta.url))],{type:'audio/mpeg'})
-for(let i=0;i<2;i++){
- const d=await e.load(i?'B':'A',getAudio(tracks[i]),tracks[i])
- console.log('Decoded',tracks[i].title,d.duration,d.bpm,d.offset,d.confidence, d.peaks.length)
- assert(Math.abs(d.duration-tracks[i].duration)<.1)
- assert(d.gridReady && !d.manualGrid)
-}
+const oldFetch=globalThis.fetch
+try {
+ globalThis.fetch=async url=>new Response(getAudio(tracks.find(t=>url.endsWith(t.url))))
+ for(let i=0;i<2;i++){
+  const t=tracks[i],d=await e.load(i?'B':'A','https://example.invalid/'+t.url,{...t,source:'web',audioDigest:t.sha256})
+  console.log('Decoded',t.title,d.duration,d.bpm,d.offset,d.confidence, d.peaks.length)
+  assert(Math.abs(d.duration-t.duration)<.1)
+  assert(d.gridReady && !d.manualGrid)
+  if(i)assert.equal(d.offset,0)
+ }
+} finally { globalThis.fetch=oldFetch }
 const event=(t,f)=>ctx.suspend(t).then(async()=>{await f();await ctx.resume()})
 e.seek('A',38);e.seek('B',56);e.crossfade(-1);e.play('A')
-const checks=[event(.2,()=>console.log('B arm',e.match('B'))),event(3,()=>{console.log('B state',e.state('B').sync);e.crossfade(-.5)}),
+const checks=[event(.2,()=>{
+ assert.equal(e.toggleAutoPlay('B'),'armed')
+ assert.equal(e.state('B').playing,false)
+ assert.equal(e.state('B').effectiveBpm,140)
+}),event(3,()=>{
+ const a=e.state('A'),b=e.state('B')
+ assert.equal(b.sync,'locked')
+ const difference=tick(a.position,a.bpm,a.offset)-tick(b.position,b.bpm,b.offset)
+ assert(Math.abs(difference/4-Math.round(difference/4))<.0001)
+ e.crossfade(-.5)
+}),
  event(5,()=>e.setFX('A',{type:'echo',enabled:true,wet:.35,beats:.75})),
  event(7,()=>e.crossfade(0)),event(8,()=>e.set('A','low',-60)),event(10,()=>e.crossfade(1)),event(12,()=>e.pause('A')),
  event(13,async()=>{

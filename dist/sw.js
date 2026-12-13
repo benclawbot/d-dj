@@ -1,7 +1,7 @@
 // Cache the instrument only, never user-selected audio or arbitrary requests.
 // Use a new version when changing the app shell; existing mixing sessions keep
 // their current worker until the last tab closes.
-const CACHE = 'd-dj-shell-v11';
+const CACHE = 'd-dj-shell-v12';
 const ROOT = new URL('./',self.location.href);
 const ASSETS = [
   'index.html', 'style.css', 'app.js', 'engine.js', 'library.js', 'analysis-worker.js', 'downbeat.js',
@@ -11,7 +11,10 @@ const ASSETS = [
 ];
 const URLS = new Set(ASSETS.map(path=>new URL(path,ROOT).href));
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([...URLS])));
+  // A new cache name alone does not invalidate the browser's HTTP cache.
+  // Refresh all unversioned URLs together before the new worker can activate.
+  const fresh=[...URLS].map(url=>new Request(url,{cache:'reload'}));
+  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(fresh)));
 });
 self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{

@@ -251,7 +251,6 @@ details p+p{margin-top:10px}
   .rail{grid-template-columns:1fr 1fr 1.15fr}.rail button{font-size:.69rem}.rail button svg{width:18px;height:18px}
   .knob-tag{font-size:.67rem}.unit{padding-inline:4px}.unit-btn{font-size:.72rem}
   .unit-heading button{padding-inline:5px}.unit-heading output{font-size:.68rem}
-  .grid-unit .unit-row input{font-size:.9rem}
 }
 @media(max-height:660px){
   :root{--gap:4px;--head:39px;--screenH:clamp(146px,29dvh,186px);--rail:41px;--tabs:36px;--cross:43px}
@@ -605,7 +604,10 @@ dialog::backdrop{background:#0d0d0ec9}
 .lane.analyzing :is(.wave,.mini,.bar,.pitch,.bpm,.time){visibility:hidden}
 .lane.analyzing .lane-head :is(.bar,.pitch,.bpm,.time),
 .lane.needs-grid .lane-head :is(.bar,.pitch,.time){display:none}
-.grid-hint{color:#ffd799;white-space:nowrap;font-size:clamp(.72rem,2.8vw,.92rem)}
+.lane-browse{display:flex;flex:1;align-items:center;gap:inherit;text-align:left;height:100%}
+.grid-hint{color:#ffd799;white-space:nowrap;font-size:clamp(.72rem,2.8vw,.92rem);height:100%;
+  text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.grid-unit.needs-grid [data-action=origin]{color:#27201b;background:#ffd799;text-shadow:none}
 .analysis{
   grid-row:2/4;align-self:stretch;min-width:0;min-height:0;display:grid;
   grid-template-columns:auto minmax(36px,1fr) 4ch;align-items:center;

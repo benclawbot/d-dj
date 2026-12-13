@@ -144,3 +144,67 @@ test('only explicit manual web grids survive reload, and only for matching audio
   assert.equal(differentAudio.list()[0].manualGrid,undefined);
   for(const lib of [first,updated,sameAudio,differentAudio]) lib.db.close();
 });
+
+test('stale automatic analysis must not overwrite a manual local grid saved on another deck or tab',{skip:!idb},async()=>{
+  const db=new idb.IDBFactory();
+  const a=await new TrackLibrary(fake(db)).init();
+  const {added:[track]}=await a.importFiles([audio(22)]);
+  const b=await new TrackLibrary(fake(db)).init();
+  await a.update(track,{bpm:138,offset:.035,manualGrid:true});
+  await b.update(track.id,{bpm:141,offset:.49,confidence:.16});
+  const c=await new TrackLibrary(fake(db)).init();
+  for(const lib of [b,c]){
+    const saved=lib.list('','local')[0];
+    assert.equal(saved.bpm,138);assert.equal(saved.offset,.035);assert.equal(saved.manualGrid,true);
+  }
+  for(const lib of [a,b,c])lib.db.close();
+});
+
+test('re-import repairs missing audio, retaining edits, and restores a stale row deleted in another tab',{skip:!idb},async()=>{
+  const db=new idb.IDBFactory();
+  const a=await new TrackLibrary(fake(db)).init();
+  const file=audio(23),{added:[track]}=await a.importFiles([file]);
+  await a.update(track,{bpm:130,offset:.375,manualGrid:true});
+  await new Promise((resolve,reject)=>{
+    const tx=a.db.transaction('blobs','readwrite');
+    tx.oncomplete=resolve;tx.onerror=reject;
+    tx.objectStore('blobs').delete(track.id);
+  });
+  await assert.rejects(a.getSource(track),/Import it again/);
+  const repaired=await a.importFiles([file]);
+  assert.equal(repaired.duplicates,0);assert.equal(repaired.added.length,1);
+  assert.equal(repaired.added[0].offset,.375);
+  assert.deepEqual(await (await a.getSource(track)).arrayBuffer(),await file.arrayBuffer());
+  const b=await new TrackLibrary(fake(db)).init();
+  await b.remove(track);
+  const back=await a.importFiles([file]);
+  assert.equal(back.duplicates,0);assert.equal(back.added.length,1);
+  const c=await new TrackLibrary(fake(db)).init();
+  assert.equal(c.list('','local').length,1);
+  assert.deepEqual(await (await c.getSource(track)).arrayBuffer(),await file.arrayBuffer());
+  for(const lib of [a,b,c])lib.db.close();
+});
+
+test('manual BPM through the full editable range persists for both local and web tracks',{skip:!idb},async()=>{
+  const db=new idb.IDBFactory();
+  const a=await new TrackLibrary(fake(db)).init();
+  const {added:[track]}=await a.importFiles([audio(24)]);
+  for(const id of ['peak',track.id])await a.update(id,{bpm:320,offset:.095,manualGrid:true});
+  const b=await new TrackLibrary(fake(db)).init();
+  for(const t of b.list()){
+    assert.equal(t.bpm,320);assert.equal(t.offset,.095);assert.equal(t.manualGrid,true);
+  }
+  for(const lib of [a,b])lib.db.close();
+});
+
+test('only bundled web MP3 metadata with a digest and timing can request a reviewed bar',async()=>{
+  const reviewed={...remote,gridStatus:'bar-checked',sha256:'1'.repeat(64)};
+  const result=parsePlaylist([reviewed,{...reviewed,id:'no-digest',sha256:''},
+    {...reviewed,id:'external',url:'https://cdn.example.org/music/song.mp3'},
+    {...reviewed,id:'no-beat',offset:null}],root);
+  assert.equal(result[0].gridStatus,'bar-checked');
+  for(const other of result.slice(1))assert.equal(other.gridStatus,undefined);
+  const lib=await new TrackLibrary(fake()).init();
+  const {added:[track]}=await lib.importFiles([audio(30,'Saint Nicholas (Acid Mix).mp3')]);
+  assert.equal(track.gridStatus,undefined);
+});

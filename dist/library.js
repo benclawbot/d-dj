@@ -1,7 +1,7 @@
 // D-DJ • device-local crate. Files never leave the browser. Metadata and audio
 // live in separate stores, so rendering a long list does not read its MP3s.
 const DB_NAME = 'd-dj-library';
-const MANIFEST = new URL('./playlist.json', import.meta.url);
+const MANIFEST = new URL('./playlist.json?v=12', import.meta.url);
 const clean = value => String(value ?? '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 256);
 const norm = s => clean(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const number = (n, low, high) => (n !== null && n !== '' && Number.isFinite(+n) && +n >= low && +n <= high ? +n : undefined);
@@ -43,7 +43,10 @@ export function parsePlaylist(json, root = MANIFEST) {
     const confidence=number(row.confidence,0,1);
     if (confidence !== undefined) item.confidence=confidence;
     if (row.gridStatus === 'tempo-only' || row.gridStatus === 'kick-checked') item.gridStatus=row.gridStatus;
-    if (/^[a-f0-9]{64}$/i.test(row.sha256 ?? '')) item.audioDigest = row.sha256.toLowerCase();
+    if (typeof row.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(row.sha256)) item.audioDigest = row.sha256.toLowerCase();
+    // The engine verifies the actual bytes before honoring this grid.
+    if (row.gridStatus === 'bar-checked' && item.audioDigest && item.bpm && offset !== undefined
+      && url.startsWith(new URL('music/',root).href)) item.gridStatus='bar-checked';
     tracks.set(id, item);
   }
   return [...tracks.values()];
@@ -222,7 +225,7 @@ export class TrackLibrary {
           const sameAudio = live && live.url === t.url && live.audioDigest === t.audioDigest;
           // Automatic analysis from older visits must never overwrite a corrected catalog grid.
           if (sameAudio && t.gridRevision === GRID_REVISION && t.analysis?.manualGrid === true) {
-            const bpm=number(t.analysis.bpm,30,300),offset=number(t.analysis.offset,-60,live.duration??86400);
+            const bpm=number(t.analysis.bpm,35,320),offset=number(t.analysis.offset,-60,live.duration??86400);
             if(bpm===undefined || offset===undefined) continue;
             Object.assign(live,{bpm,offset,manualGrid:true,confidence:1,downbeatConfidence:1});
           }
@@ -283,25 +286,44 @@ export class TrackLibrary {
       try {
         const meta = await inspectMP3(file);
         const id = await fileId(file);
-        if (this.tracks.has(id)) { out.duplicates++; continue; }
-        const track = {...meta,id,added:Date.now()};
+        if (this.session.has(id)) { out.duplicates++; continue; }
+        let track = {...meta,id,added:Date.now()};
         try {
           if (!this.db) throw new Error(warning);
-          const save = audio => transaction(this.db,['tracks','blobs'],'readwrite',s=>{
-            s('tracks').add(track);
-            s('blobs').add(audio,id);
-          });
+          // The in-memory list may be stale after another tab removes an MP3.
+          // Check both records in one transaction, without reading the audio.
+          let duplicate = false;
+          const save = async audio => {
+            let writeError;
+            try {
+              await transaction(this.db,['tracks','blobs'],'readwrite',s=>{
+                const tracks=s('tracks'), blobs=s('blobs');
+                const row=tracks.get(id), present=blobs.count(id);
+                present.onsuccess=()=>{
+                  // Requests run in issue order within this transaction.
+                  try {
+                    if (row.result) {
+                      track=row.result;
+                      if (track.gridRevision !== GRID_REVISION) delete track.manualGrid;
+                    } else tracks.add(track);
+                    if (!present.result) blobs.add(audio,id);
+                    duplicate=!!row.result && !!present.result;
+                  } catch (err) {
+                    writeError=err;
+                    present.transaction.abort();
+                  }
+                };
+              });
+            } catch (err) { throw writeError || err; }
+          };
           try { await save(file); }
           catch (err) {
             // Some Safari versions can store ArrayBuffers but not Blobs.
             if (err.name !== 'DataCloneError') throw err;
             await save(await file.arrayBuffer());
           }
+          if (duplicate) { this.tracks.set(id,track); out.duplicates++; continue; }
         } catch (err) {
-          if (err.name === 'ConstraintError') {
-            const saved = await transaction(this.db,['tracks'],'readonly',s=>s('tracks').get(id));
-            if (saved) { this.tracks.set(id,saved); out.duplicates++; continue; }
-          }
           track.temporary = true;
           this.session.set(id,file);
           out.temporary++;
@@ -325,7 +347,7 @@ export class TrackLibrary {
     const id = toId(item), track = this.tracks.get(id);
     if (!track) return;
     const analysis = {};
-    for (const [key,min,max] of [['bpm',30,300],['duration',0.01,86400],['offset',-60,86400],['confidence',0,1]]) {
+    for (const [key,min,max] of [['bpm',35,320],['duration',0.01,86400],['offset',-60,86400],['confidence',0,1]]) {
       const val = number(values[key],min,max);
       if (val !== undefined) analysis[key] = val;
     }
@@ -345,7 +367,17 @@ export class TrackLibrary {
               analysis:{bpm:next.bpm,offset:next.offset,manualGrid:true}});
           } else {
             const req = store.get(id);
-            req.onsuccess = () => { if (req.result) store.put({...req.result,...analysis}); };
+            req.onsuccess = () => {
+              const saved=req.result;
+              if (!saved) return;
+              // Two loads can finish in any order, even in separate tabs.
+              // Don't let an old automatic scan replace a newer user correction.
+              if (!manual && saved.manualGrid && saved.gridRevision === GRID_REVISION) {
+                Object.assign(analysis,saved);
+                return;
+              }
+              store.put({...saved,...analysis});
+            };
           }
         });
       } catch { this.error = 'Crate changes could not be saved on this device.'; }

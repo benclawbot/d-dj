@@ -9,8 +9,8 @@
 ## Your first mix
 
 1. In **Library**, tap a track to load the idle deck, or tap **A** or **B** to choose the deck. Tap **•••** for credits or to remove an import. Use **+ MP3** to select your own MP3s from Files or your desktop.
-2. Wait for each deck’s download, decode and beat analysis. If D-DJ can’t reliably find beat 1, you can still listen on that deck alone. For auto-sync, scrub to the first beat of a bar and choose **Grid → Set beat 1**. Your correction stays on this device.
-3. Press **Play** on A, then **Play** on B. If both grids are confirmed, B matches the running deck’s tempo and enters on beat 1 of its next bar.
+2. Wait for each deck’s download, decode and beat analysis. If D-DJ can’t reliably find beat 1, you can still listen on that deck alone. For auto-sync, tap **Sync needs beat 1** to open Grid, scrub to the first beat of a bar, and choose **Set beat 1**. Your correction stays on this device.
+3. Press **Play** on A, then **Play** on B. If both grids are confirmed, B matches the running deck’s tempo and enters on beat 1 of its next bar. Tap **NEXT BAR** to cancel and keep the deck’s previous cue position and speed.
 4. Bring B into the mix with the channel EQ, filter and crossfader. Use cues, loops and effects to shape the transition.
 
 ## The console

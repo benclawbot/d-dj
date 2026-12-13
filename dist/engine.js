@@ -118,7 +118,10 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
   // Ignore stale, automatically persisted metadata from previous imports.
   const manualGrid = hints.manualGrid === true && valid(hint) && hint >= minBpm && hint <= maxBpm
     && hints.offset != null && valid(+hints.offset) && +hints.offset >= -240/hint && +hints.offset < duration
-  const trustedBeat = hints.gridStatus === 'kick-checked'
+  const checkedBar = hints.gridStatus === 'bar-checked' && valid(hint)
+    && hint >= minBpm && hint <= maxBpm && hints.offset != null && valid(+hints.offset)
+    && +hints.offset >= -240/hint && +hints.offset < Math.min(duration,240/hint)
+  const trustedBeat = checkedBar || hints.gridStatus === 'kick-checked'
   const explicit = manualGrid || ((trustedBeat || hints.gridStatus === 'tempo-only')
     && valid(hint) && hint >= minBpm && hint <= maxBpm)
   const scores = new Float64Array(1201)
@@ -219,7 +222,8 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
   if (!alive()) throw new Error('Loading superseded')
   if (trustedBeat && explicit && hints.offset != null && valid(+hints.offset))
     offset = clamp(+hints.offset, -4 * period, duration)
-  const bar = analyzeDownbeat({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, bpm, offset, trustedBeat})
+  const bar = checkedBar ? {offset:mod(+hints.offset,4*period),downbeatConfidence:1,needsReview:false}
+    : analyzeDownbeat({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, bpm, offset, trustedBeat})
   const enough = times.length >= 8 && max >= .0001
   const gridReady = manualGrid || (enough && !bar.needsReview && valid(bar.offset) && bar.offset < duration)
   const gridStatus = manualGrid ? 'manual' : gridReady ? 'ready' : 'review'
@@ -236,7 +240,7 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
 // A chunk is at most 1024 5ms frames (~1.73 MiB stereo at 44.1 kHz).
 function scanInWorker(audio, meta, signal, progress) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./analysis-worker.js',import.meta.url), {type:'module'})
+    const worker = new Worker(new URL('./analysis-worker.js?v=12',import.meta.url), {type:'module'})
     const {sampleRate, length, numberOfChannels} = audio
     const {bpm, offset, manualGrid, gridStatus, confidence} = meta
     const hints = {bpm, offset, manualGrid, gridStatus, confidence}
@@ -303,6 +307,16 @@ async function analyzeTrack(audio, meta, alive, signal, progress) {
   return analyzeBuffer(audio, meta, alive, progress)
 }
 
+// A reviewed bar belongs to the exact catalog master, not a substituted
+// file with the same title or a browser-local import.
+async function matchesCatalogAudio(raw,digest) {
+  if(!/^[a-f0-9]{64}$/.test(digest ?? '') || !globalThis.crypto?.subtle) return false
+  try {
+    const hash=new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',raw))
+    return Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')===digest
+  } catch { return false }
+}
+
 async function download(url, signal, maxBytes, progress) {
   const response = await fetch(url, {signal})
   if (!response.ok) throw new Error('Track download failed ('+response.status+').')
@@ -337,7 +351,7 @@ async function download(url, signal, maxBytes, progress) {
 function deck(id) {
   return {id, buffer:null, loading:false, token:0, pos:0, t:0, playing:false,
     progress:0, stage:'idle', gridStatus:'empty', gridReady:false, manualGrid:false, downbeatConfidence:0,
-    cue:0, rate:1, bpm:0, offset:0, confidence:0, quantize:true, sync:'off',
+    cue:0, rate:1, bpm:0, offset:0, confidence:0, quantize:true, sync:'off', launchRestore:null,
     peaks:new Float32Array(), peaksLow:new Float32Array(), peaksHigh:new Float32Array(),
     loop:null, hotcues:Array(8).fill(null), params:{volume:1,trim:0,filter:0,
       low:0,mid:0,high:0,mute:false,cueMonitor:false},
@@ -494,7 +508,9 @@ export class Engine {
     }
     try {
       progress('fetch', 0)
-      let audio
+      let audio, hints=meta
+      const reviewed=meta.gridStatus==='bar-checked'
+      if(reviewed)hints={...meta,gridStatus:undefined}
       if (data && typeof data.getChannelData==='function') audio=data
       else {
         let raw
@@ -506,17 +522,19 @@ export class Engine {
         if (!raw.byteLength) throw new Error('Empty audio file.')
         if (raw.byteLength > maxBytes) throw new Error('Track too large for this deck.')
         progress('decode', .25)
+        if(reviewed && typeof data==='string' && meta.source==='web' && await matchesCatalogAudio(raw,meta.audioDigest))hints=meta
+        if (!alive()) throw new Error('Loading superseded')
         audio=await c.decodeAudioData(raw)
       }
       if (!alive()) throw new Error('Loading superseded')
       if (!(audio.duration > .02)) throw new Error('Unable to read this audio.')
       if (audio.duration > maxSeconds) throw new Error('Track too long for this deck.')
-      const result=await analyzeTrack(audio,meta,alive,ab.signal,progress)
+      const result=await analyzeTrack(audio,hints,alive,ab.signal,progress)
       if (!alive()) throw new Error('Loading superseded')
       if (d.playing) throw new Error('Deck started playing. Pause it and load again.')
       this._silence(d)
       Object.assign(d,result,{buffer:audio,rate:1,playing:false,pos:0,cue:0,t:0,loop:null,sync:'off',
-        hotcues:Array(8).fill(null),metadata:meta,loading:false})
+        hotcues:Array(8).fill(null),metadata:meta,loading:false,launchRestore:null})
       this._unlinkFollower(d)
       this._updateEffect(d)
       progress('ready', 1)
@@ -575,19 +593,30 @@ export class Engine {
     source.onended=()=>{
       source.disconnect();out.disconnect()
       if (d.voice!==voice) return
-      d.pos=d.buffer.duration; d.playing=false; d.voice=null;d.sync='off'
+      d.pos=d.buffer.duration; d.playing=false; d.voice=null;d.sync='off';d.launchRestore=null
       this._stopRoll(d); this._unlinkFollower(d)
     }
     out.gain.setValueAtTime(0,when); out.gain.linearRampToValueAtTime(1,when+.003)
     source.start(when,pos)
     this._roll(d)
   }
+  _cancelLaunch(d) {
+    if (!d.playing || d.t<=this.ctx.currentTime) return false
+    this._silence(d)
+    d.playing=false;d.sync='off'
+    // The queued voice has snapped to a bar and adopted the leader's rate.
+    // Cancel must undo both, even if the leader was retimed mid-countdown.
+    if (d.launchRestore) {
+      d.pos=d.launchRestore.pos; d.rate=d.launchRestore.rate
+      d.launchRestore=null
+      this._updateEffect(d)
+    }
+    return true
+  }
   _unlinkFollower(d) {
     const follow=this.decks[other(d.id)]
     if (follow.sync!=='off') {
-      if(follow.playing && follow.t>this.ctx.currentTime) {
-        this._silence(follow); follow.playing=false
-      }
+      this._cancelLaunch(follow)
       follow.sync='off'
     }
   }
@@ -600,7 +629,9 @@ export class Engine {
   pause(id) {
     const d=this.decks[id]
     if (!d.playing) return
-    d.pos=this._position(d);this._silence(d);d.playing=false;d.sync='off'
+    if (!this._cancelLaunch(d)) {
+      d.pos=this._position(d);this._silence(d);d.playing=false;d.sync='off';d.launchRestore=null
+    }
     this._unlinkFollower(d)
   }
   toggle(id) { this.decks[id].playing ? this.pause(id) : this.play(id) }
@@ -672,8 +703,10 @@ export class Engine {
     // Already-playing decks keep their shared phase while both rates change.
     if (f.sync==='locked') {
       const ratio=d.bpm*d.rate/f.bpm
-      if (f.t>this.ctx.currentTime) this.match(f.id,{quantum:f.launchQuantum||4})
-      else if (ratio>=.25 && ratio<=4) this._speed(f,ratio,now)
+      if (f.t>this.ctx.currentTime) {
+        const mode=this.match(f.id,{quantum:f.launchQuantum||4,requireBar:true})
+        if (mode!=='armed' && mode!=='locked') this._cancelLaunch(f)
+      } else if (ratio>=.25 && ratio<=4) this._speed(f,ratio,now)
       else f.sync='off'
     }
   }
@@ -706,6 +739,7 @@ export class Engine {
     if(requireBar && !lead.loop && leadPos+delay*lead.rate>=lead.buffer.duration)return 'ending'
     if (lead.sync!=='off') lead.sync='off'
     const pos=this._position(d,now)
+    if (!d.playing && lead.playing && !loopMismatch) d.launchRestore={pos,rate:d.rate}
     this._speed(d,ratio,now)
     if (!lead.playing || loopMismatch) {
       if (d.playing && d.t>now) this.pause(id)
@@ -721,7 +755,8 @@ export class Engine {
       const first=Math.ceil(-d.offset/span)
       let start=d.offset+Math.max(first,Math.round(own/quantum))*span
       if(d.loop) start=d.loop.start
-      if(start>=d.buffer.duration) start=d.offset+first*span
+      if(start>=d.buffer.duration || (!d.loop && pos>=d.buffer.duration-.0001))
+        start=d.offset+first*span
       this._start(d,start,now+delay)
     } else {
       let target=d.offset + (Math.round((own-phase)/quantum)*quantum+phase)*beat
@@ -760,8 +795,16 @@ export class Engine {
         if (x.sync!=='locked') continue
         const quantum=x.launchQuantum||4
         const shift=(p-pos)/(beat*quantum)
+        // A live off-bar loop must invalidate the queued source, not merely
+        // its sync badge. Already audible decks may continue at matched tempo.
+        const queued=x.playing && x.t>this.ctx.currentTime
+        const phase=queued ? startBeat/quantum : startBeat
         if (beats%quantum!==0 || Math.abs(shift-Math.round(shift))>.001 ||
-            Math.abs(startBeat-Math.round(startBeat))>.001) x.sync='tempo'
+            Math.abs(phase-Math.round(phase))>.001) {
+          if (queued && this._cancelLaunch(x)) {
+            if(x===d) p=d.pos
+          } else x.sync='tempo'
+        }
       }
     }
     if(d.playing) this._start(d,p,armed ? d.t : this.ctx.currentTime)
@@ -826,8 +869,14 @@ export class Engine {
     d.roll=null
     const t=this.ctx.currentTime
     voice.out.gain.cancelScheduledValues(t)
-    voice.out.gain.setTargetAtTime(0,t,.003)
-    try { voice.source.stop(t+.025) } catch {}
+    // Do not let a canceled roll bleed across its former scheduled start.
+    if(t<voice.start) {
+      voice.out.gain.setValueAtTime(0,t)
+      try { voice.source.stop(t) } catch {}
+    } else {
+      voice.out.gain.setTargetAtTime(0,t,.003)
+      try { voice.source.stop(t+.025) } catch {}
+    }
   }
   _roll(d) {
     const c=this.ctx,fx=d.fx,n=d.nodes
@@ -850,7 +899,7 @@ export class Engine {
     wire(source,out,n.rollGain)
     source.onended=()=>{source.disconnect();out.disconnect()}
     source.start(t,clamp(pos,start,start+length-.00001))
-    d.roll={source,out,length}
+    d.roll={source,out,length,start:t}
   }
   _updateEffect(d) {
     if(!d.nodes) return
