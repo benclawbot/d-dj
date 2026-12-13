@@ -1,0 +1,41 @@
+// Cache the instrument only, never user-selected audio or arbitrary requests.
+// Use a new version when changing the app shell; existing mixing sessions keep
+// their current worker until the last tab closes.
+const CACHE = 'd-dj-shell-v1';
+const ROOT = new URL('./',self.location.href);
+const ASSETS = [
+  'index.html', 'style.css', 'app.js', 'engine.js', 'library.js',
+  'playlist.json', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'type/DMSans.woff', 'type/DMMono_400Regular.woff2',
+  'session-tap.js', 'session-encoder.js', 'vendor/lamejs.js'
+];
+const URLS = new Set(ASSETS.map(path=>new URL(path,ROOT).href));
+self.addEventListener('install',event=>{
+  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([...URLS])));
+});
+self.addEventListener('activate',event=>{
+  event.waitUntil((async()=>{
+    for (const name of await caches.keys()) {
+      if (name.startsWith('d-dj-shell-') && name !== CACHE) await caches.delete(name);
+    }
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch',event=>{
+  const req = event.request;
+  if (req.method !== 'GET' || req.headers.has('range')) return;
+  const url = new URL(req.url);
+  if (url.origin !== ROOT.origin) return;
+  if (url.pathname === ROOT.pathname) url.pathname += 'index.html';
+  url.search = '';
+  if (!URLS.has(url.href)) return;
+  event.respondWith((async()=>{
+    try {
+      const res = await fetch(req);
+      if (res.ok && !res.redirected) return res;
+      return await caches.match(url.href,{cacheName:CACHE}) || res;
+    } catch {
+      return await caches.match(url.href,{cacheName:CACHE}) || Response.error();
+    }
+  })());
+});

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#153fcb">
+  <meta name="description" content="Mix two tracks on a touch-ready DJ console. Bring your own MP3s or start with the techno crate. Waveforms, beat sync, cue pads, filters and live effects.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="D-DJ">
+  <title>D-DJ · Two-deck mixer</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="station" data-panel="mix">
+  <header class="mast">
+    <h1>
+      <svg class="mark" width="100" height="32" viewBox="0 0 120 36" aria-label="D-DJ" role="img">
+        <g transform="translate(7 1) skewX(-11)" fill="currentColor" fill-rule="evenodd"><path id="letter" d="M0 0H18Q36 0 36 17Q36 34 18 34H0ZM11 9V25H17Q24 25 24 17Q24 9 17 9Z"/><path d="M39 13H52V21H39Z"/><use href="#letter" x="56"/><path d="M94 0H112V20Q112 34 98 34H88L91 25H96Q101 25 101 20V9H94Z"/></g>
+      </svg>
+      <span class="brand-name">TWO CHANNEL<br>MIX STATION</span>
+    </h1>
+    <button class="meter-box" id="meter" aria-label="Master output settings" title="Master output">
+      <span class="meter-caption">MASTER <span id="output-label">80%</span></span>
+      <span class="meter-bar"><i id="peak"></i></span>
+    </button>
+    <button class="hardware rec" id="rec" aria-pressed="false" aria-label="Record master mix"><i></i><span id="rec-label">REC</span></button>
+    <button class="hardware icon-btn" id="fullscreen" title="Full screen" aria-label="Enter full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4V9M15 4H20V9M20 15V20H15M4 15V20H9"/></svg></button>
+    <button class="hardware icon-btn" id="settings" title="Mixer settings and guide" aria-label="Settings and guide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3V9M5 13V21M12 3V14M12 18V21M19 3V5M19 9V21"/><path d="M2 11H8M9 16H15M16 7H22" stroke-width="3.5"/></svg></button>
+  </header>
+  <section class="bridge" id="bridge" aria-label="Time-aligned waveforms"></section>
+  <section class="transport" id="transport" aria-label="Playback and beat sync"></section>
+  <nav id="pages" aria-label="Console modules">
+    <button data-panel="mix" aria-controls="mix">Mixer</button>
+    <button data-panel="pads" aria-controls="pads">Pads</button>
+    <button data-panel="fx" aria-controls="fx">FX</button>
+    <button data-panel="grid" aria-controls="grid">Grid</button>
+    <button data-panel="crate" aria-controls="crate">Library</button>
+  </nav>
+  <section class="panel" id="mix" aria-label="Channel mixer"></section>
+  <section class="panel" id="pads" aria-label="Hot cues and loops"></section>
+  <section class="panel" id="fx" aria-label="Effects"></section>
+  <section class="panel" id="grid" aria-label="Tempo and beatgrid"></section>
+  <section class="panel" id="crate" aria-label="Track library">
+    <div class="crate-head">
+      <h2>Library</h2>
+      <button id="import" class="hardware ivory">+ MP3</button>
+      <input id="files" type="file" accept=".mp3,audio/mpeg" multiple hidden>
+    </div>
+    <div class="crate-tools">
+      <div id="sources" aria-label="Library source">
+        <button data-source="all" aria-pressed="true">All</button>
+        <button data-source="web" aria-pressed="false">Techno</button>
+        <button data-source="local" aria-pressed="false">My MP3s</button>
+      </div>
+      <button id="sort" title="Switch sort order" aria-label="Switch sort order">Sort</button>
+    </div>
+    <div class="searchrow">
+      <input type="search" id="search" aria-label="Filter library" placeholder="Search title or artist" autocomplete="off">
+      <button class="compact-import" id="import-small">+ MP3</button>
+    </div>
+    <p id="lib-note" hidden></p>
+    <div id="rows" tabindex="0" role="region" aria-label="Track list: choose A or B to load"></div>
+  </section>
+  <footer class="cross">
+    <button id="cut-a" aria-label="Crossfade fully to A">A</button>
+    <div class="cross-body">
+      <div class="cross-scale" aria-hidden="true"></div>
+      <input type="range" id="cross" aria-label="Crossfader, A to B" min="-100" max="100" value="0" step="1">
+    </div>
+    <button id="cut-b" aria-label="Crossfade fully to B">B</button>
+  </footer>
+</main>
+<dialog id="preferences" aria-labelledby="pref-title">
+  <div class="dialog-head"><h2 id="pref-title">Mixer settings</h2><button class="close" aria-label="Close settings">×</button></div>
+  <div class="dialog-body">
+    <label class="setting" for="master"><span>Master level</span><output id="master-value">80%</output></label>
+    <input type="range" id="master" min="0" max="120" value="80" aria-label="Master level">
+    <label class="setting"><span>Waveform zoom</span><select id="zoom"><option value="1">Standard</option><option value="2">2× close</option><option value="4">4× close</option><option value="0.5">Wide</option></select></label>
+    <label class="setting"><span>Split cue</span><input type="checkbox" id="split"></label>
+    <p>Requires a stereo splitter. Left: mono master. Right: the channels selected with the headphone buttons. Recordings use the full master.</p>
+    <label class="setting"><span>Protect playing decks</span><input type="checkbox" id="protect" checked></label>
+    <div id="latest-mix" hidden><button class="ivory hardware" id="open-mix">Last recording</button></div>
+    <details open><summary>Quick start</summary>
+      <p>Press Play on A. Tap Match on B to match the tempo and launch on the next bar. Move the crossfader to blend. Tap a track name to open the library, then tap A or B to load.</p>
+      <p>Drag a large waveform to scrub, or tap its thin overview to jump. Drag knobs up or down. Double-tap a knob to reset it. Tap a High, Mid or Low label to cut or restore that band.</p>
+      <p>Set a cue in Pads, then use Cue to return and pause. Tap a numbered pad to save or recall its position. Hold it to erase. Grid lets you fix estimated BPM and downbeats. Tempo changes also change pitch.</p>
+      <p>MP3 imports stay in this browser. Keep your original files: clearing site data or running out of storage can remove local copies. Tap a track's title in Library for credits or to remove an import.</p>
+      <p class="keys">Keyboard: A / L play or pause, S / K cue, D / J match. Press C to center the crossfader.</p>
+    </details>
+    <button id="credits" class="link">Music &amp; software credits</button>
+  </div>
+</dialog>
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <div class="dialog-head"><h2 id="sheet-title"></h2><button class="close" aria-label="Close">×</button></div>
+  <div class="dialog-body" id="sheet-body"></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<noscript>D-DJ requires JavaScript and Web Audio.</noscript>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

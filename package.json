@@ -1,0 +1,7 @@
+{
+  "name": "d-dj",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Waveform-first two-deck DJ station with local MP3 storage"
+}

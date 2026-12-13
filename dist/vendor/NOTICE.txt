@@ -1,0 +1,15 @@
+D-DJ uses the LAME MP3 encoder via lamejs, a JavaScript port
+by Alex Zhukov with contributions from the lamejs and LAME projects.
+
+Component: @breezystack/lamejs 1.2.7 (unmodified separate ES module).
+License: GNU Lesser General Public License v3.
+License texts: LGPL-3.0.txt and GPL-3.0.txt in this directory.
+
+Corresponding upstream source and build scripts for this version:
+https://github.com/shijinyu/lamejs/tree/1fb0ef5fa177413107e2e107d054a9b994e3f79c
+https://github.com/shijinyu/lamejs/archive/1fb0ef5fa177413107e2e107d054a9b994e3f79c.tar.gz
+Original package: https://www.npmjs.com/package/@breezystack/lamejs/v/1.2.7
+
+To replace the encoder in a local checkout, replace vendor/lamejs.js
+with a compatible ES module exporting Mp3Encoder; it is loaded by
+session-encoder.js at runtime and is not bundled into D-DJ.

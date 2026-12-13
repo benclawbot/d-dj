@@ -1,2 +1,54 @@
-# d-dj
-Waveform-first two-deck DJ station for mobile and desktop.
+# D-DJ
+
+[![D-DJ dual-deck console banner](assets/hero.svg)](https://d-dj.benclawbot.chatgpt.site/)
+
+**A two-deck DJ console for phones and desktop browsers.** The beatgrids are the centerpiece: two stacked waveforms, a common playhead, and no virtual turntables.
+
+[Open D-DJ](https://d-dj.benclawbot.chatgpt.site/)
+
+## Your first mix
+
+1. Open the **Library** and tap **A** or **B** to put a track on that deck. Use **+ MP3** to select your own MP3s from Files or your desktop.
+2. Play Deck A. On Deck B, use **Match** to align the incoming track to A. Check the bar markers and adjust the grid if the analysis is off.
+3. Bring B into the mix with the channel EQ, filter and crossfader. Use cues, loops and effects to shape the transition.
+
+## The console
+
+- **Phase bridge:** two audio-derived waveforms, shared playhead, numbered bars, cue markers, and a seekable overview.
+- **Deck controls:** play, cue, eight hot cues, beat jump, quantized loops, manual tempo and downbeat correction. Match can arm the incoming track for the next bar.
+- **Mixer:** trim, three-band kills, bipolar filter, channel and master levels, equal-power crossfader, and split-mono cue monitoring for a stereo splitter.
+- **Effects:** echo, ping-pong delay, reverb, flanger, phaser, gate, bit crush and roll, with beat division and wet/dry controls.
+- **Recording:** export the stereo master as MP3. Local music remains on the device, and the installable shell does not cache the web playlist’s audio for offline listening.
+
+Tempo changes also change pitch; this release does not have key lock. Imported BPM and downbeat positions are estimates and can be corrected in **Grid**.
+
+## Local music and credits
+
+Your imported files stay in the browser on the device where you added them. The app never sends them to a server. Clearing site data can remove that device’s library. Keep your original MP3s.
+
+See [music credits](dist/music-credits.md) for the included tracks, their sources and licenses. These licenses do not apply to user-supplied files.
+
+## Run locally
+
+Serve `dist/` over localhost; opening `index.html` as a file is not supported.
+
+```sh
+python3 -m http.server 8080 --directory dist
+```
+
+Then visit `http://localhost:8080/`. Start audio with a tap or click. Mobile system interruptions and background playback are controlled by the browser and OS.
+
+## Test
+
+```sh
+node tests/release-check.mjs
+node --test tests/library.test.mjs
+```
+
+The [library test notes](tests/README-library.md) give the optional IndexedDB and genuine MP3 fixture setup. For the optional native playback and DSP checks, follow the dependency note in `tests/audio.mjs`.
+
+## Design references
+
+- [Mixxx manual: beatgrids, cueing and the mixer](https://manual.mixxx.org/2.5/en/chapters/user_interface)
+- [AlphaTheta: tempo and beat-position sync](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-AZ/html/en/000COV_en/Beat_Sync/Beat_Sync.htm)
+- [Serato: main waveform display](https://support.serato.com/hc/en-us/articles/224969307-Main-Waveform-Display)
