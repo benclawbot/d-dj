@@ -653,3 +653,14 @@ dialog::backdrop{background:#0d0d0ec9}
 .track-row .match-tag{max-width:100%;justify-self:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   padding:.07rem .28rem;border-radius:3px;color:var(--match-ink);font:600 .69rem var(--mono);
   background:#111217;line-height:1.2}
+
+/* Prep marks live over the existing overview, not on a new mixer row. */
+.overview-wrap{grid-area:3/1;position:relative;min-width:0;min-height:0}
+.overview-wrap .mini{width:100%;height:100%;display:block}
+.phrase-near{position:absolute;right:3px;top:1px;z-index:1;pointer-events:none;color:#fff3c9;background:#17141aee;border:1px solid #aa886170;border-radius:3px;padding:1px 5px;font:10px/1.2 Meter,monospace;white-space:nowrap}
+.flex-anchors{margin-block:14px;border-block-start:1px solid #a39a8d80;padding-block-start:10px}
+.flex-anchors ul{padding-inline-start:22px}
+.flex-anchors li{margin-block:6px}
+.flex-row,.audition-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:8px}
+.flex-row input{width:5.5em}
+.flex-anchors output{display:block;margin-block:8px}

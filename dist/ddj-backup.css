@@ -1,0 +1,11 @@
+.prep-transfer {display:grid; gap:12px; min-width:0}
+.prep-transfer h3 {font-size:1.02rem; color:var(--paper); margin:0}
+.prep-transfer h3:not(:first-child) {padding-top:12px; border-top:1px solid #ffffff26}
+.prep-transfer .prep-transfer-actions {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+.dialog-body .prep-transfer .hardware, #backup-slot .hardware {width:100%; padding:.55rem .45rem; min-height:44px; height:auto; text-align:center; line-height:1.25}
+.prep-transfer select {width:100%; min-height:44px; color:var(--paper); background:#19181b; border:1px solid #78767b; border-radius:5px; padding:8px; font-size:1rem}
+.prep-transfer details {overflow-wrap:anywhere; max-height:28dvh; overflow:auto; border-left:2px solid var(--amber); padding-left:10px}
+.prep-transfer summary {cursor:pointer; color:var(--amber)}
+.prep-transfer [role=status]:empty {display:none}
+.prep-transfer [role=status] {color:var(--a)}
+.prep-transfer input[hidden] {display:none}

@@ -1,0 +1,21 @@
+/* Private rehearsal sheet. Keep the two source colours consistent with the live desk. */
+dialog.transition-lab{width:min(38rem,calc(100vw - 20px));color:#fffaf2}
+.transition-lab .lab-body{display:grid;gap:.85rem;grid-template-columns:minmax(0,1fr);padding:clamp(.75rem,3vw,1.25rem)}
+.transition-lab .lab-lane{--ink:#ff916f;display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem}
+.transition-lab .lab-lane+.lab-lane{--ink:#bea8ff}
+.transition-lab .lab-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-width:0}
+.transition-lab .lab-title{font-size:1rem;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.transition-lab .lab-label,.transition-lab output{font: .875rem var(--mono);white-space:nowrap;color:var(--ink,#fffaf2)}
+.transition-lab .lab-wave{position:relative;touch-action:none;cursor:crosshair;background:#0f1012;overflow:hidden;border:1px solid #07070a;border-radius:5px;box-shadow:0 1px 0 #ffffff24}
+.transition-lab canvas{width:100%;height:clamp(3.35rem,8dvh,6.2rem);display:block}
+.transition-lab .lab-head{position:absolute;top:0;bottom:0;left:0;width:2px;background:#fff8d6;box-shadow:0 0 6px #fff6;pointer-events:none}
+.transition-lab .lab-control{display:grid;grid-template-columns:minmax(5.5rem,auto) minmax(0,1fr);gap:.6rem;align-items:center}
+.transition-lab input[type=range]{appearance:auto;-webkit-appearance:auto;width:100%;min-width:0;min-height:36px;accent-color:var(--ink,#ffca98)}
+.transition-lab .hardware{flex:1;min-height:44px;padding:.45rem .3rem;font-size:.94rem}
+.transition-lab .lab-bars .hardware[aria-pressed=true]{background:var(--ddj-key-cream,#fffaf2);text-shadow:none;color:#1a1919}
+.transition-lab .lab-status{color:#ebe9e4;font-size:.9375rem;line-height:1.36;overflow-wrap:anywhere}
+.transition-lab .lab-status[role=alert]{color:#ffbda8}
+.transition-lab .lab-info{font-size:.875rem;line-height:1.38;color:#cbc8c3}
+.transition-lab .lab-actions{position:sticky;bottom:0;padding-block:.35rem .8rem;margin-block:-.35rem -.7rem;background:#1e1e20}
+.transition-lab .lab-actions .hardware:first-child{flex:1.2}
+@media (max-height:600px){.transition-lab .lab-body{gap:.65rem}.transition-lab canvas{height:2.5rem}.transition-lab .dialog-head{padding-block:.35rem}}

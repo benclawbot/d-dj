@@ -1,9 +1,13 @@
 // D-DJ audio engine. Transport and effects run on the audio clock, never a UI timer.
 // Distances on the waveform are source seconds. BPM is always the native grid BPM.
-import { analyzeDownbeat } from './downbeat.js?v=15'
-import { createBeatTiming } from './beat-timing.js?v=15'
-import { mapBarOrigin } from './bar-mapping.js?v=15'
+import { analyzeDownbeat } from './downbeat.js?v=16'
+import { createBeatTiming } from './beat-timing.js?v=16'
+import { mapBarOrigin } from './bar-mapping.js?v=16'
 
+import { beatAt, bpmAt, prepareFlexibleGrid, toClock, fromClock } from './flexible-grid.js?v=16'
+import { stemSource } from './stem-source.js?v=16'
+
+const noAnchors=Object.freeze([])
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const mod = (n, m) => ((n % m) + m) % m
 const lin = dB => dB <= -60 ? 0 : Math.pow(10, dB / 20)
@@ -281,7 +285,7 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
 // A chunk is at most 1024 5ms frames (~1.73 MiB stereo at 44.1 kHz).
 function scanInWorker(audio, meta, signal, progress) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./analysis-worker.js?v=15',import.meta.url), {type:'module'})
+    const worker = new Worker(new URL('./analysis-worker.js?v=16',import.meta.url), {type:'module'})
     const {sampleRate, length, numberOfChannels} = audio
     const {bpm, offset, manualGrid, gridStatus, confidence} = meta
     const hints = {bpm, offset, manualGrid, gridStatus, confidence}
@@ -390,7 +394,7 @@ export async function download(url, signal, maxBytes, progress) {
 }
 
 function deck(id) {
-  return {id, buffer:null, loading:false, token:0, pos:0, t:0, playing:false,
+  return {id, buffer:null, originalBuffer:null, flex:null, stems:[], loading:false, token:0, pos:0, t:0, playing:false,
     progress:0, stage:'idle', gridStatus:'empty', gridReady:false, manualGrid:false, downbeatConfidence:0,
     keyLock:false,keyLockPending:false,keyLockError:'',keyLockToken:0,
     cue:0, rate:1, bpm:0, offset:0, confidence:0, quantize:true, sync:'off', launchRestore:null,
@@ -638,9 +642,12 @@ export class Engine {
       if(verified && !useCache && alive())onAnalyzed?.({...result,duration:audio.duration})
       if (!alive()) throw new Error('Loading superseded')
       if (d.playing) throw new Error('Deck started playing. Pause it and load again.')
+      // Validate the entire edit before replacing an existing deck. A failed
+      // restore must never quietly play a different (straight) grid.
+      const restored=prepareFlexibleGrid(c,audio,result,meta.manualGrid ? meta.anchors ?? [] : [])
       this._silence(d)
       this._disposeKeyLock(d)
-      Object.assign(d,result,{buffer:audio,rate:1,playing:false,pos:0,cue:0,t:0,loop:null,sync:'off',
+      Object.assign(d,result,restored,{stems:[],rate:1,playing:false,pos:0,cue:0,t:0,loop:null,sync:'off',
         hotcues:Array(8).fill(null),metadata:meta,loading:false,launchRestore:null})
       d.autoGainTargetDb=valid(result.autoGainTargetDb) ? clamp(result.autoGainTargetDb,-24,6) : null
       this.setAutoGain(id,d.autoGain)
@@ -667,19 +674,27 @@ export class Engine {
   state(id) {
     const d=this.decks[id], c=this.ctx, armed=d.playing && d.t > c.currentTime
     const sync=d.sync==='locked' && armed ? 'armed' : d.sync
+    const source=d.originalBuffer || d.buffer, duration=source?.duration || 0
+    const native=t=>d.flex ? clamp(fromClock(d.flex,t),0,duration) : t
+    const position=native(this._position(d))
+    const loop=d.flex && d.loop ? {...d.loop,start:native(d.loop.start),end:native(d.loop.end)} : d.loop
     return {loaded:!!d.buffer,loading:d.loading,playing:d.playing && !armed,armed,
       keyLock:d.keyLock,keyLockPending:d.keyLockPending,keyLockSupported:this._keyLockSupported(d),keyLockError:d.keyLockError,
       stage:d.stage,progress:d.progress,manualGrid:d.manualGrid,gridStatus:d.gridStatus,
       gridReady:!!d.buffer && !d.loading && d.gridReady,downbeatConfidence:d.downbeatConfidence,
-      position:this._position(d),duration:d.buffer?.duration || 0,rate:d.rate,bpm:d.bpm,offset:d.offset,
+      position,duration,rate:d.rate,bpm:d.bpm,offset:d.flex?.offset ?? d.offset,
+      anchors:d.flex?.anchors ?? noAnchors,flexible:!!d.flex,
+      beat:d.buffer ? beatAt(d.flex || d,position) : 0,
+      sourceBpm:d.flex ? bpmAt(d.flex,position) : d.bpm,
+      stems:d.stems.map(({id,label,level,muted})=>({id,label,level,muted})),
       effectiveBpm:d.rate*d.bpm,confidence:d.confidence,peaks:d.peaks,peaksLow:d.peaksLow,peaksHigh:d.peaksHigh,
-      loop:d.loop,cue:d.cue,hotcues:d.hotcues,quantize:d.quantize,sync,
+      loop,cue:native(d.cue),hotcues:d.flex ? d.hotcues.map(v=>v===null?null:native(v)) : d.hotcues,quantize:d.quantize,sync,
       launchBars:d.launchBars, launchIn:armed ? Math.max(0,d.t-c.currentTime) : 0,
       autoGain:d.autoGain, autoGainDb:d.autoGainDb, autoGainTargetDb:d.autoGainTargetDb,
       level:peak(d.nodes?.level,c),params:d.params,fx:d.fx}
   }
   _keyLockSupported(d) {
-    return !!globalThis.AudioWorkletNode && (!this.ctx || (!!this.ctx.audioWorklet &&
+    return !d.flex && !d.stems.length && !!globalThis.AudioWorkletNode && (!this.ctx || (!!this.ctx.audioWorklet &&
       (!d.buffer || (d.buffer.sampleRate===this.ctx.sampleRate && d.buffer.numberOfChannels<=2))))
   }
   _disposeKeyLock(d) {
@@ -699,6 +714,7 @@ export class Engine {
     const request=++d.keyLockToken
     if(!enabled) { this._switchKeyLock(d,false);return false }
     if(!d.buffer || d.loading) throw new Error('Load a track first.')
+    if(d.flex || d.stems.length) throw new Error('Clear flexible anchors and stems before using key lock.')
     if(!this._keyLockSupported(d)) {
       d.keyLockError='Key lock needs stereo or mono audio and AudioWorklet over HTTPS.'
       throw new Error(d.keyLockError)
@@ -718,7 +734,37 @@ export class Engine {
     if(!d.keyLock) throw new Error(d.keyLockError)
     return true
   }
+  prepareStems(id,stems) {
+    const d=this.decks[id]
+    if (!d.buffer || d.playing || d.loading) throw new Error('Load and pause the deck before changing stems.')
+    if (stems==null) { d.stems=[]; return [] }
+    if (d.flex || d.keyLock || d.keyLockPending) throw new Error('Clear flexible anchors and disable key lock before using stems.')
+    if (!Array.isArray(stems) || !stems.length || stems.length>8) throw new Error('Choose one to eight stems.')
+    const ids=new Set()
+    d.stems=Array.from(stems,row=>{
+      const buf=row?.buffer
+      if(typeof row?.id!=='string' || !row.id || ids.has(row.id) || !valid(buf?.duration) ||
+        ![1,2].includes(buf.numberOfChannels) || buf.sampleRate!==d.buffer.sampleRate ||
+        typeof buf.getChannelData!=='function' || Math.abs(buf.duration-d.buffer.duration)>.020001)
+        throw new Error('Each stem needs a unique ID, the same sample rate and a matching duration.')
+      ids.add(row.id)
+      const level=clamp(finite(row.level ?? 1,1),0,1)
+      return {id:row.id,label:String(row.label || row.id),buffer:buf,level:level || 1,muted:!!row.muted || !level}
+    })
+    return this.state(id).stems
+  }
+  setStemLevel(id,stemId,value) {
+    const d=this.decks[id], stem=d.stems.find(s=>s.id===stemId)
+    if(!stem || !valid(value))return false
+    const level=clamp(value,0,1)
+    stem.muted=level===0
+    if(level)stem.level=level
+    d.voice?.source.setStemLevel?.(stemId,level)
+    d.roll?.source.setStemLevel?.(stemId,level)
+    return true
+  }
   _source(d,pos,when,loop) {
+    if(d.stems.length)return stemSource(this.ctx,d.stems,d.rate,loop)
     if(d.keyLock) {
       const token=d.keyLockToken
       try {
@@ -854,7 +900,11 @@ export class Engine {
   seek(id, seconds) {
     const d=this.decks[id]
     if(!d.buffer || !valid(+seconds)) return
-    const t=clamp(+seconds,0,d.buffer.duration)
+    this._seekClock(d,toClock(d.flex,+seconds))
+  }
+  _seekClock(d,seconds) {
+    const id=d.id
+    const t=clamp(seconds,0,d.buffer.duration)
     if(d.loop && (t<d.loop.start || t>=d.loop.end)) d.loop=null
     d.sync='off';this._unlinkFollower(d)
     if(d.playing && d.t>this.ctx.currentTime) this.pause(id)
@@ -862,10 +912,26 @@ export class Engine {
     if(d.playing) this._start(d,t)
     else d.pos=t
   }
-  nudge(id, seconds) { const d=this.decks[id];this.seek(id,this._position(d)+finite(seconds)) }
+  nudge(id, seconds) { const d=this.decks[id];this.seek(id,fromClock(d.flex,this._position(d))+finite(seconds)) }
+  setAnchors(id,anchors) {
+    const d=this.decks[id]
+    if (!d.buffer || d.loading || d.playing) throw new Error('Load and pause the deck to edit anchors.')
+    if (anchors?.length && (d.keyLock || d.keyLockPending || d.stems.length))
+      throw new Error('Disable key lock and remove stems before adding anchors.')
+    if (anchors?.length && !d.gridReady) throw new Error('Set beat 1 before adding anchors.')
+    const updated=prepareFlexibleGrid(this.ctx,d.originalBuffer || d.buffer,d.flex || d,anchors)
+    const convert=t=>clamp(toClock(updated.flex,fromClock(d.flex,t)),0,updated.buffer.duration)
+    const pos=convert(d.pos),cue=convert(d.cue),hotcues=d.hotcues.map(t=>t===null ? null : convert(t))
+    this._unlinkFollower(d)
+    Object.assign(d,updated,{pos,cue,hotcues,loop:null,launchRestore:null,sync:'off'})
+    if (d.gridReady) Object.assign(d,{manualGrid:true,confidence:1,gridStatus:'manual',downbeatConfidence:1})
+    this._updateEffect(d)
+    return this.state(id)
+  }
   setGrid(id,bpm,offset,{confirm=true}={}) {
     const d=this.decks[id]
     if(!d.buffer || d.loading || !valid(+bpm)) return
+    if(d.flex)this.setAnchors(id,[])
     this.unsync(id)
     d.bpm=clamp(+bpm,minBpm,maxBpm); d.offset=clamp(finite(offset,d.offset),-240/d.bpm,d.buffer.duration)
     d.sync='off';this._unlinkFollower(d)
@@ -973,7 +1039,7 @@ export class Engine {
   jump(id,beats) {
     const d=this.decks[id]
     if(!d.buffer) return
-    this.seek(id,this._position(d)+finite(beats)*60/d.bpm)
+    this._seekClock(d,this._position(d)+finite(beats)*60/d.bpm)
   }
   loop(id,beats) {
     const d=this.decks[id]
@@ -1028,18 +1094,20 @@ export class Engine {
   prepareDeck(id,{cue=null,hotcues=[]}={}) {
     const d=this.decks[id]
     if(!d.buffer || d.loading || d.playing)return
-    const validPoint=v=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<d.buffer.duration
-    if(validPoint(cue))d.cue=cue
+    const validPoint=v=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<(d.originalBuffer || d.buffer).duration
+    if(validPoint(cue))d.cue=toClock(d.flex,cue)
     d.hotcues=Array.from({length:8},(_,i)=>{
       const saved=hotcues[i],point=typeof saved==='number'?saved:saved?.position
-      return validPoint(point)?point:null
+      return validPoint(point)?toClock(d.flex,point):null
     })
   }
   recallLoop(id,{start,end}) {
     const d=this.decks[id]
     if(!d.buffer || d.loading || !Number.isFinite(start) || !Number.isFinite(end)
-      || start<0 || end> d.buffer.duration + .02 || end-start<.01)return false
-    end=Math.min(end,d.buffer.duration)
+      || start<0 || end> (d.originalBuffer || d.buffer).duration + .02 || end-start<.01)return false
+    start=toClock(d.flex,start)
+    end=Math.min(toClock(d.flex,end),d.buffer.duration)
+    if(end<=start)return false
     this.unsync(id)
     this._unlinkFollower(d)
     const raw=(end-start)*d.bpm/60, nearest=Math.round(raw*8)/8
@@ -1053,7 +1121,7 @@ export class Engine {
     if(!d.buffer || index<0 || index>=8 || !Number.isInteger(index)) return
     if(clear) d.hotcues[index]=null
     else if(d.hotcues[index]==null) d.hotcues[index]=this._snap(d,this._position(d))
-    else this.seek(id,d.hotcues[index])
+    else this._seekClock(d,d.hotcues[index])
   }
   quantize(id,enabled) {this.decks[id].quantize=!!enabled}
   set(id,key,value) {

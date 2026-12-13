@@ -1,7 +1,8 @@
 // D-DJ • device-local crate. Files never leave the browser. Metadata and audio
 // live in separate stores, so rendering a long list does not read its MP3s.
+import { validateAnchors } from './flexible-grid.js?v=16';
 const DB_NAME = 'd-dj-library';
-const MANIFEST = new URL('./playlist.json?v=15', import.meta.url);
+const MANIFEST = new URL('./playlist.json?v=16', import.meta.url);
 const clean = value => String(value ?? '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 256);
 const norm = s => clean(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const number = (n, low, high) => (n !== null && n !== '' && Number.isFinite(+n) && +n >= low && +n <= high ? +n : undefined);
@@ -218,7 +219,8 @@ export class TrackLibrary {
       // IndexedDB getAll returns hash-key order, not the phone's selection order.
       for (const t of storage.value.sort((a,b)=>(a.added||0)-(b.added||0))) {
         if (t.source === 'local') {
-          if (t.gridRevision !== GRID_REVISION) delete t.manualGrid;
+          if (t.gridRevision !== GRID_REVISION) {delete t.manualGrid;delete t.anchors;}
+          else if(t.manualGrid){try{t.anchors=validateAnchors(t,t.anchors??[]);}catch{delete t.anchors;}}
           this.tracks.set(t.id,t);
         } else {
           const live = this.tracks.get(t.id);
@@ -227,7 +229,10 @@ export class TrackLibrary {
           if (sameAudio && t.gridRevision === GRID_REVISION && t.analysis?.manualGrid === true) {
             const bpm=number(t.analysis.bpm,35,320),offset=number(t.analysis.offset,-60,live.duration??86400);
             if(bpm===undefined || offset===undefined) continue;
-            Object.assign(live,{bpm,offset,manualGrid:true,confidence:1,downbeatConfidence:1});
+            let anchors=[];
+            try {anchors=validateAnchors({bpm,offset,duration:live.duration},t.analysis.anchors??[]);}
+            catch { /* Keep the prior fixed correction if an old record is damaged. */ }
+            Object.assign(live,{bpm,offset,anchors,manualGrid:true,confidence:1,downbeatConfidence:1});
           }
         }
       }
@@ -304,7 +309,7 @@ export class TrackLibrary {
                   try {
                     if (row.result) {
                       track=row.result;
-                      if (track.gridRevision !== GRID_REVISION) delete track.manualGrid;
+                      if (track.gridRevision !== GRID_REVISION) {delete track.manualGrid;delete track.anchors;}
                     } else tracks.add(track);
                     if (!present.result) blobs.add(audio,id);
                     duplicate=!!row.result && !!present.result;
@@ -342,10 +347,10 @@ export class TrackLibrary {
     this._notify();
     return out;
   }
-  async update(item,values={}) {
+  async update(item,values={}, {reportDurability=false}={}) {
     await this.init();
     const id = toId(item), track = this.tracks.get(id);
-    if (!track) return;
+    if (!track) return reportDurability?false:undefined;
     const analysis = {};
     for (const [key,min,max] of [['bpm',35,320],['duration',0.01,86400],['offset',-60,86400],['confidence',0,1]]) {
       const val = number(values[key],min,max);
@@ -353,9 +358,11 @@ export class TrackLibrary {
     }
     if (clean(values.key)) analysis.key = clean(values.key);
     const manual = values.manualGrid === true && analysis.bpm !== undefined && analysis.offset !== undefined;
-    if (manual) Object.assign(analysis,{manualGrid:true,confidence:1,downbeatConfidence:1,gridRevision:GRID_REVISION});
+    if (manual) Object.assign(analysis,{manualGrid:true,confidence:1,downbeatConfidence:1,gridRevision:GRID_REVISION,
+      anchors:validateAnchors({...analysis,duration:analysis.duration??track.duration},values.anchors??[])});
     if (!manual && (track.source === 'web' || track.manualGrid === true)) return track;
     const next = {...track,...analysis};
+    let durable=false;
     if (this.db && !next.temporary) {
       const db = this.db;
       try {
@@ -364,7 +371,7 @@ export class TrackLibrary {
           if (next.source === 'web') {
             // Save analysis, not stale catalog data, and never save a remote URL as audio.
             store.put({id,source:'web',url:next.url,audioDigest:next.audioDigest,gridRevision:GRID_REVISION,
-              analysis:{bpm:next.bpm,offset:next.offset,manualGrid:true}});
+              analysis:{bpm:next.bpm,offset:next.offset,anchors:next.anchors,manualGrid:true}});
           } else {
             const req = store.get(id);
             req.onsuccess = () => {
@@ -380,12 +387,48 @@ export class TrackLibrary {
             };
           }
         });
+        durable=true;
       } catch { this.error = 'Crate changes could not be saved on this device.'; }
     }
     if (!this.tracks.has(id)) return;
     Object.assign(track,analysis);
     this._notify();
-    return track;
+    return reportDurability?durable:track;
+  }
+  async restoreGrids(entries) {
+    await this.init();
+    if(!Array.isArray(entries))throw new Error('Invalid grid backup.');
+    if(!entries.length)return true;
+    if(!this.db)throw new Error('Device storage is unavailable.');
+    const changed=new Set();
+    const rows=entries.map(({track:ref,bpm,offset,anchors=[],duration})=>{
+      const track=this.tracks.get(toId(ref));
+      if(!track||track.temporary||changed.has(track.id)||!Number.isFinite(bpm)||bpm<35||bpm>320||
+          !Number.isFinite(offset)||offset<-60||offset>(track.duration??86400)||
+          (ref?.audioDigest && ref.audioDigest!==track.audioDigest))
+        throw new Error('A backup grid does not match an available track.');
+      changed.add(track.id);
+      const fixed={bpm,offset,manualGrid:true,confidence:1,downbeatConfidence:1,gridRevision:GRID_REVISION};
+      const length=track.duration??number(duration,.01,86400);
+      if(length!==undefined)fixed.duration=length;
+      fixed.anchors=validateAnchors(fixed,anchors);
+      return {track,fixed};
+    });
+    await transaction(this.db,['tracks'],'readwrite',get=>{
+      const store=get('tracks');
+      for(const {track,fixed} of rows){
+        if(track.source==='web'){
+          store.put({id:track.id,source:'web',url:track.url,audioDigest:track.audioDigest,
+            gridRevision:GRID_REVISION,analysis:fixed});
+        }else{
+          const req=store.get(track.id);
+          req.onsuccess=()=>{if(!req.result){store.transaction.abort();return;}store.put({...req.result,...fixed});};
+        }
+      }
+    });
+    for(const {track,fixed} of rows)Object.assign(track,fixed);
+    this._notify();
+    return true;
   }
   async remove(item) {
     await this.init();

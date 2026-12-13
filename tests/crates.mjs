@@ -1,7 +1,7 @@
 // node --test tests/crates.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {CrateStore,musicalKey} from '../dist/crates.js'
+import {CrateStore,musicalKey,validateCollections,sanitizeCollections} from '../dist/crates.js'
 
 const rows=[
   {id:'music:1',title:'One',bpm:129,key:'D♭ minor'},
@@ -115,4 +115,117 @@ test('Storage fallback: bad data is sanitized; quota failure warns once and stay
   assert.equal(warned,1)
   assert.deepEqual(limited.queue,['abc'])
   assert.equal(limited.crates[0].name,'Mornings')
+})
+
+const sessionRows=[
+  {id:'a',bpm:138,key:'Abm',gridStatus:'bar-checked'},
+  {id:'b',bpm:140,key:'1A',gridStatus:'kick-checked'},
+  {id:'c',bpm:144.8,key:'G#m',prepStatus:'Prepared'},
+  {id:'d',bpm:145,key:'Abm',manualGrid:true},
+  {id:'e',bpm:145,key:'Abm',prepStatus:'Check beat 1'},
+  {id:'f',bpm:146,key:'Abm',manualGrid:true},
+  {id:'g',bpm:141,key:'B',manualGrid:true},
+  {id:'h',bpm:null,key:'Abm',gridReady:true}
+]
+test('Smart crate: combine range, note, checked bar, played state; recalculate on prep and edit',()=>{
+  const storage=memory()
+  const store=new CrateStore({storage})
+  const c=store.saveSmart('Late set',{min:138,max:145,key:'Abm',grid:'verified',played:'no'})
+  const list=()=>ids(store.filter(sessionRows,c.id))
+  assert.deepEqual(list(),['a','c','d'])
+  store.toggle(c.id,'b')
+  assert.deepEqual(c.ids,[])
+  assert.deepEqual(ids(store.filter(sessionRows,c.id,{max:144})),['a'])
+  const updated=sessionRows.map(t=>t.id==='b'?{...t,prepStatus:'Prepared'}:t)
+  assert.deepEqual(ids(store.filter(updated,c.id)),['a','b','c','d'])
+  assert.throws(()=>store.saveSmart('Renamed',{min:148,max:124},c.id))
+  assert.equal(c.name,'Late set')
+  store.saveSmart('Check these',{grid:'unverified',analyzed:'yes'},c.id)
+  assert.deepEqual(list(),['e'])
+  assert.equal(store.find(c.id).name,'Check these')
+  assert.deepEqual(ids(new CrateStore({storage}).filter(sessionRows,c.id)),['e'])
+  store.remove(c.id)
+  assert.equal(store.crates.length,0)
+})
+test('Smart crate: a live tab session survives reload but is distinct from historical plays and backups',()=>{
+  const storage=memory(),session=memory(),store=new CrateStore({storage,session})
+  const fresh=store.saveSmart('Fresh',{played:'no'})
+  const played=store.saveSmart('Played',{played:'yes'})
+  const a=sessionRows[0]
+  store.observe('A',{...running,armed:true},a)
+  assert.deepEqual(store.filter([a],played.id),[])
+  store.observe('A',running,a)
+  assert.deepEqual(store.filter([a],fresh.id),[])
+  const otherTab=new CrateStore({storage,session:memory()})
+  assert.deepEqual(otherTab.history,['a'])
+  assert.deepEqual(otherTab.filter([a],played.id),[])
+  const reload=new CrateStore({storage,session})
+  assert.deepEqual(reload.filter([a],played.id),[a])
+  reload.clearSession()
+  assert.deepEqual(reload.filter([a],played.id),[])
+  assert.deepEqual(reload.history,['a'])
+  assert.equal(Object.hasOwn(reload.snapshot(),'played'),false)
+  const injected=new CrateStore({storage,sessionPlayed:id=>id==='b'})
+  assert.deepEqual(ids(injected.filter(sessionRows,played.id)),['b'])
+})
+test('Proven transitions: directional, explicit, and independent of Best Match/queue/history sorting',()=>{
+  const storage=memory()
+  const store=new CrateStore({storage})
+  store.observe('A',running,sessionRows[0])
+  store.observe('B',running,sessionRows[1])
+  for(const id of ['g','d','a'])store.toggle('queue',id)
+  assert.equal(store.hasPair('a','b'),false)
+  assert.throws(()=>store.togglePair('a','a'))
+  assert.equal(store.togglePair('a','b'),true)
+  assert.equal(store.hasPair('b','a'),false)
+  assert.equal(store.togglePair('a','g'),true)
+  assert.equal(store.togglePair('b','a'),true)
+  assert.equal(store.togglePair('b','a'),false)
+  const reload=new CrateStore({storage})
+  assert.deepEqual(reload.pairs,[['a','b'],['a','g']])
+  assert.deepEqual(ids(reload.filter(sessionRows,'queue')),['g','d','a'])
+  assert.deepEqual(ids(reload.filter(sessionRows,'history')),['b','a'])
+  reload.forget('b')
+  assert.equal(reload.hasPair('a','b'),false)
+  assert.deepEqual(reload.snapshot().pairs,[['a','g']])
+})
+test('Backup: validate old collections, deep-copy smart rules and pairs, restore atomically, preserve live session',()=>{
+  const old={version:1,crates:[{id:'c2',ids:['b'],name:'Before'}],history:[],queue:['a']}
+  assert.deepEqual(validateCollections(old),{...old,pairs:[]})
+  const source=new CrateStore({storage:memory(JSON.stringify(old))})
+  const c=source.saveSmart('Handoff',{grid:'verified',played:'no',analyzed:'no'})
+  source.togglePair('a','b')
+  const copy=source.snapshot()
+  copy.crates[0].ids.push('c')
+  copy.crates[1].rules.played='yes'
+  copy.pairs[0][0]='c'
+  assert.deepEqual(source.crates[0].ids,['b'])
+  assert.equal(c.rules.played,'no')
+  assert.equal(source.hasPair('a','b'),true)
+  const storage=memory()
+  const destination=new CrateStore({storage})
+  destination.observe('A',running,sessionRows[0])
+  assert.equal(destination.restore(source.snapshot()),true)
+  assert.deepEqual(new CrateStore({storage}).snapshot(),source.snapshot())
+  assert.deepEqual(destination.filter(sessionRows.slice(0,1),c.id),[])
+  const blocked=new CrateStore({storage:{getItem:()=>JSON.stringify(old),setItem(){throw Error()}}})
+  assert.equal(blocked.restore(copy),false)
+  assert.deepEqual(blocked.snapshot(),validateCollections(old))
+})
+test('Backup: reject dangerous, duplicate and malformed entries, never partially apply',()=>{
+  const storage=memory()
+  const x=new CrateStore({storage})
+  x.saveSmart('Real',{min:130})
+  const c=x.snapshot().crates[0]
+  for(const patch of [
+    {pairs:[['a','a']]},{pairs:[['a','b'],['a','b']]},{pairs:[['a',null]]},
+    {queue:['a','a']},{history:['\u0000']},{crates:[c,c]},{crates:[{...c,ids:['a']}]},
+    ...[{}, {grid:'truthy'},{played:1},{key:'<script>'},{min:Infinity},{min:120,max:99},{artist:'x'}].map(rules=>({crates:[{...c,rules}]})),
+    JSON.parse('{"__proto__":{"fake":true}}')
+  ]){
+    assert.throws(()=>x.restore({...x.snapshot(),...patch}))
+    assert.equal(storage.writes(),1)
+    assert.equal(x.crates[0].name,'Real')
+  }
+  assert.deepEqual(sanitizeCollections({...x.snapshot(),pairs:[['a','a'],['a','b']]}).pairs,[['a','b']])
 })

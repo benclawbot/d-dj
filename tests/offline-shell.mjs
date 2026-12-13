@@ -34,7 +34,8 @@ async function install(){
 
 test('new shell ignores stale HTTP cache; offline menu and versioned engine use the new build',async()=>{
   const {offline}=await install();
-  for (const path of ['./','index.html','app.js?v=99','engine.js?v=99','analysis-worker.js','playlist.json']) {
+  for (const path of ['./','index.html','app.js?v=99','engine.js?v=99','analysis-worker.js','playlist.json','transition-lab.js?v=16','phrase-map.css',
+    'flexible-grid.js','prepared-stems.js','stem-source.js','ddj-backup.js']) {
     assert.equal(await offline(path),'new',path);
   }
 });

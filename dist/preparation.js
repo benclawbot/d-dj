@@ -1,6 +1,7 @@
 // D-DJ crate preparation. Analysis data can be discarded; musicians' edits cannot.
 // Neither the public playlist nor the local MP3 store is modified here.
-import { analyzeTrack, download, matchesCatalogAudio } from './engine.js?v=15'
+import { analyzeTrack, download, matchesCatalogAudio } from './engine.js?v=16'
+import {normalizePhrases} from './phrase-map.js?v=16'
 
 const REVISION = 14 // bump when the scanner, the gain model or the key estimator changes
 const MB = 1024 * 1024
@@ -11,7 +12,7 @@ const sourceKey = t => JSON.stringify(t.source==='web'
   ? ['web',t.id,t.url,t.audioDigest] : ['local',t.id,t.size])
 // A scanner-generated BPM on an imported file is not itself a grid correction.
 const stamp = t => JSON.stringify([REVISION, t.manualGrid ? 'manual' : t.gridStatus || '',
-  ...(t.manualGrid || t.gridStatus ? [t.bpm,t.offset,t.confidence] : [])])
+  ...(t.manualGrid || t.gridStatus ? [t.bpm,t.offset,t.confidence,t.anchors||[]] : [])])
 const title = x => typeof x==='string' ? x.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,36) : ''
 const time = x => within(x,0,86400) ? x : null
 const tonalName = x => typeof x==='string' && /^[A-G]#?m?$/.test(x) ? x : ''
@@ -25,7 +26,7 @@ function points(p={}) {
       || !within(row.beats,.01,1024))continue
     loops.push({name:title(row.name)||'Loop '+(loops.length+1),start:row.start,end:row.end,beats:row.beats})
   }
-  return {cue:time(p.cue),hotcues,names,loops}
+  return {cue:time(p.cue),hotcues,names,loops,phrases:normalizePhrases(p.phrases)}
 }
 
 function validGrid(track,row) {
@@ -79,7 +80,9 @@ function transaction(db,names,mode,work) {
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(names,mode)
     tx.onabort=()=>reject(tx.error||new Error('Cannot save preparation.'))
-    const result=work(name=>tx.objectStore(name))
+    let result
+    try{result=work(name=>tx.objectStore(name))}
+    catch(error){tx.abort();reject(error);return}
     tx.oncomplete=()=>resolve(result?.())
   })
 }
@@ -124,6 +127,30 @@ export class Preparation {
     const analysis=record?.stamp===stamp(track) ? analysisData(track,record.data) : null
     return {...points(this.edits.get(id)||saved),analysis}
   }
+  // Metadata-only snapshots: do not read MP3s or waveforms into a backup.
+  async snapshotPoints(tracks) {
+    await this.queue
+    const db=await this._db(),ids=tracks.map(sourceKey)
+    const saved=db?await transaction(db,['points'],'readonly',store=>{
+      const requests=ids.map(id=>store('points').get(id))
+      return ()=>requests.map(r=>r.result)
+    }):[]
+    return new Map(tracks.map((track,i)=>[track.id,points(this.edits.get(ids[i])||saved[i])]))
+  }
+  // Restore is stricter than an ordinary edit: reject instead of acknowledging
+  // a failed durable write. All point records are committed in one transaction.
+  restorePoints(rows) {
+    return this._write(async()=>{
+      const db=await this._db()
+      if(!db)throw new Error('Persistent storage is unavailable. Nothing restored.')
+      const records=rows.map(({track,points:value})=>[sourceKey(track),points(value)])
+      await transaction(db,['points'],'readwrite',store=>{
+        for(const [id,value] of records)store('points').put(value,id)
+      })
+      for(const [id] of records)this.edits.delete(id)
+      return true
+    })
+  }
   async summaries(tracks) {
     await this.queue
     const db=await this._db()
@@ -145,7 +172,7 @@ export class Preparation {
     const id=sourceKey(track),version=stamp(track)
     const data=analysisData(track,patch.analysis)
     const change={}
-    for(const field of ['cue','hotcues','names','loops'])if(Object.hasOwn(patch,field))
+    for(const field of ['cue','hotcues','names','loops','phrases'])if(Object.hasOwn(patch,field))
       change[field]=Array.isArray(patch[field]) ? patch[field].slice() : patch[field]
     return this._write(async()=>{
       const db=await this._db()

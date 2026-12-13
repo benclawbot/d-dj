@@ -12,8 +12,12 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-vinyl.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-vinyl-192.png">
-  <link rel="stylesheet" href="./style.css?v=15">
-  <link rel="stylesheet" href="./crates.css?v=15">
+  <link rel="stylesheet" href="./style.css?v=16">
+  <link rel="stylesheet" href="./crates.css?v=16">
+  <link rel="stylesheet" href="./transition-lab.css?v=16">
+  <link rel="stylesheet" href="./phrase-map.css?v=16">
+  <link rel="stylesheet" href="./ddj-backup.css?v=16">
+  <link rel="stylesheet" href="./prepared-stems.css?v=16">
 </head>
 <body>
 <main id="station" data-panel="mix">
@@ -84,6 +88,7 @@
     <label class="setting"><span>Protect playing decks</span><input type="checkbox" id="protect" checked></label>
     <label class="setting"><span>Launch timing</span><select id="launch-bars"><option value="1">Next bar</option><option value="8">Next 8 bars</option><option value="16">Next 16 bars</option></select></label>
     <label class="setting"><span>Auto-gain</span><input type="checkbox" id="auto-gain"></label>
+    <div id="backup-slot"></div>
     <div id="latest-mix" hidden><button class="ivory hardware" id="open-mix">Last recording</button></div>
     <details open><summary>Quick start</summary>
       <p>In Library, tap a track to load the idle deck or choose A or B. If both are playing, pause one first. Each deck shows its own progress while D-DJ finds the beats and bars. Play becomes available when analysis finishes.</p>
@@ -103,6 +108,6 @@
 </dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>D-DJ requires JavaScript and Web Audio.</noscript>
-<script type="module" src="./app.js?v=15"></script>
+<script type="module" src="./app.js?v=16"></script>
 </body>
 </html>

@@ -1,6 +1,9 @@
-// Only track IDs and crate names are persisted. Neither audio nor tags leave the device.
+// IDs, crate names, rules and directional stars stay local. No audio is copied.
 const STORE = 'd-dj.collections.v1'
+const SESSION = 'd-dj.session-plays.v1'
 const HISTORY = 100
+const limit={crates:2000,entries:20000,pairs:25000}
+const validId=id=>typeof id==='string' && id.length>0 && id.length<=2048 && !/[\u0000-\u001f\u007f]/.test(id)
 const notes = ['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B']
 const tidy = name => String(name ?? '').normalize('NFC')
   .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,48)
@@ -21,38 +24,145 @@ export function musicalKey(raw) {
   return notes[(pitch+(note[2]==='#'?1:note[2]?-1:0)+12)%12]+(minor?'m':'')
 }
 
+const assertValid=(condition,message='Invalid crate backup.')=>{if(!condition)throw new Error(message)}
+const record=value=>value && typeof value==='object' && !Array.isArray(value)
+const only=(obj,keys)=>record(obj)&&Object.keys(obj).every(k=>keys.includes(k))
+function normalizeRules(input){
+  assertValid(only(input,['min','max','key','grid','played','analyzed']),'Invalid smart crate rules.')
+  const {min=0,max=0,key='',grid='',played='',analyzed=''}=input
+  for(const n of [min,max])assertValid(n===0||(Number.isFinite(n)&&n>=1&&n<=400),'BPM must be between 1 and 400.')
+  assertValid(!min||!max||min<=max,'Max BPM must be at least Min BPM.')
+  assertValid(key==='' || key==='unknown' || (typeof key==='string'&&musicalKey(key)===key),'Unknown musical key.')
+  assertValid(['','verified','unverified'].includes(grid)&&['','yes','no'].includes(played)&&['','yes','no'].includes(analyzed))
+  assertValid(min||max||key||grid||played||analyzed,'Choose at least one smart rule.')
+  return {min,max,key,grid,played,analyzed}
+}
+
+// The local cache can recover independent valid entries; imported backups instead
+// fail as a whole on malformed data, before touching the existing collection.
+function readCollections(value,strict){
+  const check=ok=>{if(strict)assertValid(ok);return ok}
+  const empty={version:1,crates:[],queue:[],history:[],pairs:[]}
+  if(!check(value?.version===1))return empty
+  check(only(value,['version','crates','queue','history','pairs']))
+  function ids(raw,max=limit.entries){
+    if(!check(Array.isArray(raw)&&raw.length<=max))return []
+    const clean=unique(raw.filter(validId))
+    check(clean.length===raw.length)
+    return clean
+  }
+  empty.queue=ids(value.queue)
+  empty.history=ids(value.history,HISTORY)
+  const names=new Set(),used=new Set()
+  if(check(Array.isArray(value.crates)&&value.crates.length<=limit.crates)){
+    for(const c of value.crates){
+      if(!check(only(c,['id','name','ids','rules']) && typeof c.id==='string' && /^c\d+$/.test(c.id) && c.id.length<=64 &&
+        !used.has(c.id) && typeof c.name==='string'))continue
+      const name=tidy(c.name)
+      if(!check(name && !names.has(name.toLowerCase())))continue
+      check(name===c.name)
+      const crate={id:c.id,name,ids:ids(c.ids)}
+      if(c.rules!==undefined){
+        try{crate.rules=normalizeRules(c.rules)}
+        catch(err){if(strict)throw err;continue}
+        if(!check(!crate.ids.length))continue
+      }
+      empty.crates.push(crate);used.add(c.id);names.add(name.toLowerCase())
+    }
+  }
+  // v13-v15 backups have no pairs field.
+  const pairs=value.pairs===undefined?[]:value.pairs
+  if(check(Array.isArray(pairs)&&pairs.length<=limit.pairs)){
+    const seen=new Set()
+    for(const pair of pairs){
+      if(!check(Array.isArray(pair)&&pair.length===2&&pair.every(validId)&&pair[0]!==pair[1]))continue
+      const key=JSON.stringify(pair)
+      if(!check(!seen.has(key)))continue
+      seen.add(key);empty.pairs.push([...pair])
+    }
+  }
+  return empty
+}
+export function validateCollections(value){return readCollections(value,true)}
+export function sanitizeCollections(value){return readCollections(value,false)}
+
+function matchesRules(t,{min,max,key,grid,played,analyzed},wasPlayed){
+  const bpm=Number(t.bpm)
+  if((min||max)&&(!Number.isFinite(bpm)||bpm<=0||(min&&bpm<min)||(max&&bpm>max)))return false
+  if(key){
+    const note=musicalKey(t.key)||musicalKey(t.estimatedKey)
+    if(key==='unknown'?!!note:note!==key)return false
+  }
+  // A known tempo or a checked kick alone says nothing about the bar phase.
+  if(grid){
+    const ready=t.manualGrid===true || t.gridReady===true || t.prepStatus==='Prepared' ||
+      (t.gridStatus==='bar-checked'&&t.prepStatus!=='Check beat 1'&&t.gridReady!==false)
+    if((grid==='verified')!==ready)return false
+  }
+  if(analyzed && (analyzed==='yes')!==!!(t.prepStatus||t.analyzed===true))return false
+  return !played || (played==='yes')===!!wasPlayed(t.id)
+}
+
 // Membership is keyed by the library's stable ID, never by title or list position.
 export class CrateStore {
-  constructor({storage,warn=()=>{}}={}) {
-    this.queue=[]
-    this.history=[]
-    this.crates=[]
+  constructor({storage,warn=()=>{},session,sessionPlayed}={}) {
     this.decks=new Map()
     this.warn=warn
+    let value
     try{
       this.storage=storage===undefined?globalThis.localStorage:storage
-      const value=JSON.parse(this.storage?.getItem(STORE)??'null')
-      if(value?.version!==1)return
-      this.queue=unique(value.queue)
-      this.history=unique(value.history).slice(0,HISTORY)
-      if(Array.isArray(value.crates)){
-        for(const entry of value.crates){
-          if(!/^c\d+$/.test(entry?.id??'')||typeof entry.name!=='string')continue
-          const name=tidy(entry.name)
-          if(name && !this.crates.some(c=>c.id===entry.id||c.name.toLowerCase()===name.toLowerCase()))
-            this.crates.push({id:entry.id,name,ids:unique(entry.ids)})
-        }
-      }
-    }catch{ /* Keep functioning with in-memory data if browser storage is blocked. */ }
-  }
-  save() {
-    const {crates,queue,history}=this
+      value=JSON.parse(this.storage?.getItem(STORE)??'null')
+    }catch{ /* Storage-blocked devices can still use the crate tools. */ }
+    this.adopt(sanitizeCollections(value))
+    this.played=new Set()
     try{
-      this.storage.setItem(STORE,JSON.stringify({version:1,crates,queue,history}))
+      this.session=session===undefined?globalThis.sessionStorage:session
+      const list=JSON.parse(this.session?.getItem(SESSION)??'[]')
+      this.played=new Set(unique(list).filter(validId))
+    }catch{ /* In-memory live session. */ }
+    this.wasPlayed=sessionPlayed || (id=>this.played.has(id))
+  }
+  saveSession(){
+    try{this.session?.setItem(SESSION,JSON.stringify([...this.played]))}catch{}
+  }
+  clearSession(){
+    this.played.clear();this.decks.clear();this.saveSession()
+  }
+  adopt({crates,history,queue,pairs}){
+    Object.assign(this,{crates,history,queue,pairs})
+    this.pairKeys=new Set(pairs.map(pair=>JSON.stringify(pair)))
+  }
+  data(){return {version:1,crates:this.crates,queue:this.queue,history:this.history,pairs:this.pairs}}
+  snapshot(){return validateCollections(this.data())}
+  restore(value){
+    const clean=validateCollections(value)
+    if(!this.save(clean))return false
+    this.adopt(clean)
+    return true
+  }
+  save(value=this.data()) {
+    try{
+      this.storage.setItem(STORE,JSON.stringify(value))
+      return true
     }catch{
-      if(!this.warned)this.warn('Crate changes are session only. Check browser storage.')
+      if(!this.warned)this.warn('Could not save crates on this device. Check browser storage.')
       this.warned=true
+      return false
     }
+  }
+  hasPair(from,to){return this.pairKeys.size>0 && this.pairKeys.has(JSON.stringify([from,to]))}
+  togglePair(from,to){
+    assertValid(validId(from)&&validId(to)&&from!==to,'Choose two different tracks.')
+    const key=JSON.stringify([from,to])
+    if(this.pairKeys.has(key)){
+      this.pairs=this.pairs.filter(([a,b])=>a!==from||b!==to)
+      this.pairKeys.delete(key)
+    }else{
+      assertValid(this.pairs.length<limit.pairs,'Starred pairs are full.')
+      this.pairs.push([from,to]);this.pairKeys.add(key)
+    }
+    this.save()
+    return this.pairKeys.has(key)
   }
   find(id){return this.crates.find(c=>c.id===id)}
   name(raw,id){
@@ -62,14 +172,25 @@ export class CrateStore {
       throw new Error('That crate name is already in use.')
     return name
   }
-  create(raw,trackId){
+  create(raw,trackId,rules){
+    assertValid(this.crates.length<limit.crates,'Too many crates.')
+    assertValid(!trackId || (validId(trackId)&&!rules))
     const name=this.name(raw)
     let n=1
     while(this.find('c'+n))n++
     const crate={id:'c'+n,name,ids:trackId?[trackId]:[]}
+    if(rules)crate.rules=normalizeRules(rules)
     this.crates.push(crate)
     this.save()
     return crate
+  }
+  saveSmart(name,rules,id){
+    if(!id)return this.create(name,null,rules)
+    const c=this.find(id)
+    assertValid(c?.rules,'Smart crate not found.')
+    Object.assign(c,{name:this.name(name,id),rules:normalizeRules(rules)})
+    this.save()
+    return c
   }
   rename(id,raw){
     const crate=this.find(id)
@@ -86,9 +207,12 @@ export class CrateStore {
   }
   toggle(scope,id){
     const list=this.list(scope)
-    if(!list || scope==='history')return
+    if(!list || scope==='history'||this.find(scope)?.rules||!validId(id))return
     const i=list.indexOf(id)
-    if(i<0)list.push(id)
+    if(i<0){
+      if(list.length>=limit.entries){this.warn('This list is full.');return}
+      list.push(id)
+    }
     else list.splice(i,1)
     this.save()
   }
@@ -103,6 +227,9 @@ export class CrateStore {
     for(const c of this.crates)c.ids=omit(c.ids,id)
     this.queue=omit(this.queue,id)
     this.history=omit(this.history,id)
+    if(this.played.delete(id))this.saveSession()
+    this.pairs=this.pairs.filter(pair=>!pair.includes(id))
+    this.pairKeys=new Set(this.pairs.map(pair=>JSON.stringify(pair)))
     this.save()
   }
   observe(deck,state,track){
@@ -116,6 +243,7 @@ export class CrateStore {
     }
     if(!state.playing||state.armed||seen.played)return false
     seen.played=true
+    if(!this.played.has(id)){this.played.add(id);this.saveSession()}
     this.history=[id,...omit(this.history,id)].slice(0,HISTORY)
     this.queue=omit(this.queue,id)
     this.save()
@@ -123,7 +251,9 @@ export class CrateStore {
   }
   filter(rows,scope='all',{min,max,key}={}){
     const ids=this.list(scope)
-    if(ids && (scope==='queue'||scope==='history')){
+    const rules=this.find(scope)?.rules
+    if(rules)rows=rows.filter(t=>matchesRules(t,rules,this.wasPlayed))
+    else if(ids && (scope==='queue'||scope==='history')){
       // Intersect the native search results without losing queue or recency order.
       const byId=new Map(rows.map(t=>[t.id,t]))
       rows=ids.map(id=>byId.get(id)).filter(Boolean)
@@ -132,12 +262,7 @@ export class CrateStore {
       rows=rows.filter(t=>allowed.has(t.id))
     }
     if(!min&&!max&&!key)return rows
-    return rows.filter(t=>{
-      const bpm=Number(t.bpm)
-      if((min||max)&&(!Number.isFinite(bpm)||bpm<=0||(min&&bpm<min)||(max&&bpm>max)))return false
-      const note=musicalKey(t.key)||musicalKey(t.estimatedKey)
-      return !key || (key==='unknown'?!note:note===key)
-    })
+    return rows.filter(t=>matchesRules(t,{min,max,key},this.wasPlayed))
   }
 }
 
@@ -172,15 +297,15 @@ function confirmButton(text,fn){
   return b
 }
 
-export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSource}){
-  const store=new CrateStore({warn:toast})
+export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSource,reference=()=>null,sessionPlayed}){
+  const store=new CrateStore({warn:toast,sessionPlayed})
   let scope='all',filters={},activeQueue=null
   const bar=el('div','','collection-tools')
   const picker=el('select'),sort=root.querySelector('#sort')
   picker.setAttribute('aria-label','Select crate, Up next or History')
   picker.id='crate-picker'
   const edit=button('Crates',manage,'Manage crates, Up next and History')
-  const filter=button('BPM / Key',showFilters,'Filter by BPM and key')
+  const filter=button('BPM / Key',()=>showFilters(),'Filter by BPM and key')
   const scan=button('Analyze',()=>analyze(),'Analyze this list')
   for(const b of [edit,filter,scan])b.setAttribute('aria-haspopup','dialog')
   bar.append(picker,edit,filter,scan)
@@ -197,10 +322,14 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
     }
     picker.replaceChildren(choice('all','All tracks'),choice('queue','Up next · '+store.queue.length),
       choice('history','History · '+store.history.length))
-    if(store.crates.length){
+    for(const smart of [false,true]){
+      const list=store.crates.filter(c=>!!c.rules===smart)
+      if(!list.length)continue
       const group=el('optgroup')
-      group.label='My crates'
-      for(const c of store.crates)group.append(choice(c.id,c.name+' · '+c.ids.length))
+      group.label=smart?'Smart crates':'My crates'
+      // Smart counts can change during analysis. Only count on explicit edit,
+      // rather than evaluating every crate on each playback event.
+      for(const c of list)group.append(choice(c.id,smart?'◇ '+c.name:c.name+' · '+c.ids.length))
       picker.append(group)
     }
     picker.value=scope
@@ -224,6 +353,7 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
   function empty(){
     if(filtered())return 'No matches. Tap BPM / Key to reset filters.'
     if(scope==='all')return ''
+    if(store.find(scope)?.rules)return 'No matches. Clear search or edit these rules under Crates.'
     if(store.list(scope)?.length){
       const available=new Set(tracks().map(t=>t.id))
       if(!store.list(scope).some(id=>available.has(id)))return 'Tracks in this list are unavailable. Check your connection or reimport the MP3s.'
@@ -233,8 +363,12 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
     if(scope==='queue')return 'Tap ••• on a track and choose Add to Up next.'
     return 'Pick All tracks, then tap ••• to add a track to this crate.'
   }
-  function showFilters(){
+  function showFilters(smart=false,crate=null,initial=filters){
     const form=el('form','','collection-box')
+    const name=el('input')
+    name.type='text';name.autocomplete='off';name.maxLength=48;name.required=true
+    name.value=crate?.name||'';name.placeholder='e.g. Late set'
+    if(smart)form.append(field('Smart crate name',name))
     function limit(v){
       const input=el('input')
       input.type='number';input.inputMode='decimal';input.step='any';input.min='1';input.max='400'
@@ -242,13 +376,43 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
       input.addEventListener('input',()=>max.setCustomValidity(''))
       return input
     }
-    const min=limit(filters.min),max=limit(filters.max)
+    const min=limit(initial.min),max=limit(initial.max)
     const range=el('div','','collection-range'),key=el('select')
     range.append(field('Min BPM',min),field('Max BPM',max))
     key.append(choice('','Any key'),choice('unknown','Unknown key'))
     for(const note of notes)key.append(choice(note,note+' major'),choice(note+'m',note+' minor'))
-    key.value=filters.key||''
-    const apply=el('button','Apply filters','collection-primary')
+    key.value=initial.key||''
+    const apply=el('button',smart?'Save smart crate':'Apply filters','collection-primary')
+    form.append(range,field('Musical key',key))
+    const values=()=>({min:+min.value,max:+max.value,key:key.value})
+    const message=el('p','','rule-count')
+    message.setAttribute('role','status')
+    const controls={}
+    function rule(prop,label,options){
+      const input=el('select')
+      for(const [id,text] of options)input.append(choice(id,text))
+      input.value=initial[prop]||''
+      controls[prop]=input
+      return field(label,input)
+    }
+    const rules=()=>({...values(),...Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value]))})
+    if(smart){
+      const row=el('div','','collection-range')
+      row.append(rule('grid','Beat grid',[['','Any'],['verified','Verified'],['unverified','Needs check']]),
+        rule('analyzed','Analysis',[['','Any'],['yes','Analyzed'],['no','Not analyzed']]))
+      form.append(row,rule('played','This session',[['','Any track'],['no','Not played'],['yes','Already played']]),
+        message,el('p','Matches all rules. Verified means a checked bar grid, a manual correction or analysis ready for sync.'))
+      const count=()=>{
+        const options=rules()
+        if(options.min&&options.max&&options.min>options.max){message.textContent='Check the BPM range.';return}
+        const n=tracks().filter(t=>matchesRules(t,options,store.wasPlayed)).length
+        message.textContent=n+(n===1?' matching track':' matching tracks')
+      }
+      form.addEventListener('input',count)
+      count()
+    }else{
+      form.append(el('p','Analyze first if tracks are missing tempo or key. Estimated keys may be approximate.'))
+    }
     apply.type='submit'
     function applyFilters(values){
       filters=values
@@ -264,12 +428,19 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
         max.reportValidity()
         return
       }
-      applyFilters({min:+min.value,max:+max.value,key:key.value})
+      if(!smart){applyFilters(values());return}
+      try{
+        const saved=store.saveSmart(name.value,rules(),crate?.id)
+        filters={}
+        choose(saved.id)
+        form.closest('dialog')?.close()
+      }catch(err){message.textContent=err.message}
     })
     const footer=el('div','','collection-line')
-    footer.append(apply,button('Reset filters',()=>applyFilters({})))
-    form.append(range,field('Musical key',key),el('p','Analyze first if tracks are missing tempo or key. Estimated keys may be approximate.'),footer)
-    openSheet('BPM / Key',form)
+    footer.append(apply,smart?button('Cancel',manage):button('Reset filters',()=>applyFilters({})))
+    form.append(footer)
+    if(!smart)form.append(button('Save as smart crate',()=>showFilters(true,null,values())))
+    openSheet(smart?(crate?'Edit smart crate':'New smart crate'):'BPM / Key',form)
   }
 
   function nameForm(onSave,name=''){
@@ -296,7 +467,8 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
         filters={};choose(c.id)
         box.closest('dialog')?.close()
       })
-      box.replaceChildren(create,el('p','Choose a crate, then tap ••• beside any track in All tracks to add it. Crates stay on this device.'))
+      box.replaceChildren(create,button('+ Smart crate',()=>showFilters(true)),
+        el('p','Tap ••• on a track to add it to a crate. Smart crates update automatically.'))
       function row(id,label,cmd){
         const line=el('div','','collection-line')
         const select=button(label,()=>{choose(id);box.closest('dialog')?.close()})
@@ -312,8 +484,16 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
         clear.title='Clear '+label
         row(id,label+' · '+list.length,[clear])
       }
+      if(!sessionPlayed){
+        const session=el('div','','collection-line session-reset')
+        const clear=confirmButton('Start new session',()=>{store.clearSession();changed();paint()})
+        clear.title='Reset played status for smart crates without removing History'
+        session.append(el('span',store.played.size+' played this session'),clear)
+        box.append(session)
+      }
       for(const c of store.crates){
         const rename=button('Edit',()=>{
+          if(c.rules){showFilters(true,c,c.rules);return}
           const form=nameForm(value=>{store.rename(c.id,value);changed();paint()},c.name)
           form.append(button('Cancel',paint))
           line.replaceWith(form)
@@ -321,11 +501,79 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
         },'Edit '+c.name)
         const remove=confirmButton('Delete',()=>{store.remove(c.id);refresh();redraw();paint()})
         remove.title='Delete '+c.name+' (tracks are kept)'
-        const line=row(c.id,c.name+' · '+c.ids.length,[rename,remove])
+        const line=row(c.id,c.rules?'◇ '+c.name:c.name+' · '+c.ids.length,[rename,remove])
       }
     }
     paint()
     openSheet('My crates',box)
+  }
+  function pairButton(from,to){
+    if(!from?.id||!to?.id||from.id===to.id)return null
+    const b=button('',()=>{
+      try{
+        store.togglePair(from.id,to.id)
+        paint()
+        redraw()
+      }catch(error){toast?.(error.message)}
+    })
+    b.className='pair-star hardware'
+    function paint(){
+      const on=store.hasPair(from.id,to.id)
+      b.setAttribute('aria-pressed',String(on))
+      b.textContent=on?'★ Worked before':'☆ Star this pair'
+      const title=[from.title||from.id,to.title||to.id].join(' → ')
+      b.title=title
+      b.setAttribute('aria-label',(on?'Unstar pair: ':'Star pair: ')+title)
+    }
+    paint()
+    return b
+  }
+  function pairEditor(track){
+    const choices=tracks().filter(t=>t.id!==track.id)
+    if(!choices.length)return null
+    const previous=reference()
+    const selected=previous&&choices.find(t=>t.id===previous.id) ||
+      store.history.map(id=>choices.find(t=>t.id===id)).find(Boolean)
+    const editor=el('div','','pair-editor')
+    const from=el('select')
+    from.setAttribute('aria-label','Previous track for this transition')
+    from.append(choice('','Choose previous track'))
+    for(const t of choices){
+      const known=store.hasPair(t.id,track.id)
+      from.append(choice(t.id,(known?'★ ':'')+t.title+' · '+t.artist))
+    }
+    from.value=selected?.id||''
+    const box=el('div','','pair-toggle')
+    function paint(){
+      const lead=choices.find(t=>t.id===from.value)
+      const b=pairButton(lead,track)
+      if(b){
+        box.replaceChildren(b)
+        b.addEventListener('click',()=>{
+          const opt=from.selectedOptions[0]
+          opt.textContent=(store.hasPair(lead.id,track.id)?'★ ':'')+lead.title+' · '+lead.artist
+        })
+      }else box.replaceChildren()
+    }
+    from.addEventListener('change',paint)
+    paint()
+    editor.append(field('Mix into this track from',from),box)
+    return editor
+  }
+  function decoratePair(item,basis){
+    const proven=!!basis&&store.hasPair(basis.id,item.track.id)
+    if(!proven){
+      if(item.provenTag)item.provenTag.hidden=true
+      return
+    }
+    if(!item.provenTag){
+      item.provenTag=el('span','★ Worked before','pair-badge')
+      item.info.append(item.provenTag)
+    }
+    item.provenTag.hidden=false
+    // refreshMatches installs the metadata label just before decoration.
+    const label=item.info.getAttribute('aria-label')||item.baseLabel
+    item.info.setAttribute('aria-label',label+' Worked before.')
   }
   function actions(track){
     const box=el('section','','collection-box')
@@ -360,6 +608,7 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
     function paintCrates(){
       membership.replaceChildren()
       for(const c of store.crates){
+        if(c.rules)continue
         const input=el('input')
         input.type='checkbox';input.checked=c.ids.includes(id)
         input.addEventListener('change',()=>{
@@ -385,19 +634,28 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
     document.querySelector('#sheet')?.addEventListener('close',()=>{
       if(activeQueue?.line===line)activeQueue=null
     },{once:true})
-    box.append(line,el('h3','My crates'),membership,create,status)
+    box.append(line)
+    const editor=pairEditor(track)
+    if(editor)box.append(editor)
+    box.append(el('h3','My crates'),membership,create,status)
     return box
   }
   refresh()
   return {
-    filter:rows=>store.filter(rows,scope,filters),empty,actions,
+    filter:rows=>store.filter(rows,scope,filters),empty,actions,decoratePair,pairButton,
+    snapshot:()=>store.snapshot(),
+    restore(data){
+      if(!store.restore(data))return false
+      scope='all';filters={};refresh();redraw()
+      return true
+    },
     reset(){scope='all';filters={};refresh()},
     forget(id){store.forget(id);changed()},
     observe(deck,state,track){
       if(store.observe(deck,state,track)){
         refresh()
         if(activeQueue?.line.isConnected)activeQueue.paintQueue()
-        if(scope==='queue'||scope==='history')redraw()
+        if(scope==='queue'||scope==='history'||store.find(scope)?.rules?.played)redraw()
       }
     }
   }

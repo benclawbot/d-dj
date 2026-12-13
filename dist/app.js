@@ -1,8 +1,13 @@
-import { Engine } from './engine.js?v=15'
-import { library } from './library.js?v=15'
-import { prep as preparation } from './preparation.js?v=15'
-import { mountCrates } from './crates.js?v=15'
-import { matchLead,trackMatch } from './track-match.js?v=15'
+import { Engine } from './engine.js?v=16'
+import { library } from './library.js?v=16'
+import { prep as preparation } from './preparation.js?v=16'
+import { mountCrates } from './crates.js?v=16'
+import { matchLead,trackMatch } from './track-match.js?v=16'
+import { createTransitionLab } from './transition-lab.js?v=16'
+import { phraseEditor, suggestPhrases, drawPhrases, phraseCountdown } from './phrase-map.js?v=16'
+import { beatAt,timeAt } from './flexible-grid.js?v=16'
+import { mountBackup } from './ddj-backup.js?v=16'
+import { createPreparedStems } from './prepared-stems.js?v=16'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -37,6 +42,7 @@ const glyph = (d, className='') => `<svg viewBox="0 0 24 24" aria-hidden="true" 
 const playSvg = glyph('M6 4L20 12L6 20Z','play-icon') + glyph('M6 4H10V20H6ZM14 4H18V20H14Z','pause-icon')
 let nextDeck = 'A', launchBars=1, prep, crateUI, prepMonitor, warnedPrepStorage=false
 const knobs = new Map()
+let lab, backup, stems, stopGridClick, imports=0, output=.8
 let zoom = 1, toastTimer = 0, frame = 0, source = 'all', sortBy = 0, lastFXPanel = 'fx', lastTake = null
 
 // Only remove a queued-entry notice if it still belongs to this deck.
@@ -105,7 +111,8 @@ function build(id) {
       <span class="time"><span class="elapsed"></span><span class="remain">−0:00</span></span>
     </div>
     <canvas class="wave" role="slider" tabindex="0" aria-label="Deck ${id} waveform, drag to scrub" aria-valuemin="0"></canvas>
-    <canvas class="mini" role="slider" tabindex="0" aria-label="Deck ${id} overview, tap to seek" aria-valuemin="0"></canvas>
+    <div class="overview-wrap"><canvas class="mini" role="slider" tabindex="0" aria-label="Deck ${id} overview, tap to seek" aria-valuemin="0"></canvas>
+    <span class="phrase-near" hidden></span></div>
     <div class="analysis" hidden>
       <span class="analysis-stage" role="status" aria-live="polite" aria-atomic="true"></span>
       <progress value="0" max="100" aria-label="Deck ${id} loading progress"></progress>
@@ -127,7 +134,7 @@ function build(id) {
     <div class="hot-bank">${Array.from({length:8},(_,i)=>`<button class="pad" data-hot="${i}" aria-label="Deck ${id} hot cue ${i+1}" title="Tap to save or recall; hold to clear">${i+1}</button>`).join('')}</div>
     <div class="unit-row loop-row">${action('half','½','Halve loop')}${action('loop','4 beats','Toggle loop')}${action('double','2×','Double loop')}</div>
     <div class="unit-row">${action('jumpback4','−4','Jump back four beats')}${action('jumpback','−1','Jump back one beat')}${action('jump','+1','Jump ahead one beat')}${action('jump4','+4','Jump ahead four beats')}</div>
-    <div class="unit-heading"><span class="tiny-label">Cue</span><output class="cue-readout">0:00</output>${action('saved','Saved','Saved cues and loops')}</div>`)
+    <div class="unit-heading"><span class="tiny-label">Cue</span><output class="cue-readout">0:00</output>${action('saved','Saved','Saved cues and loops')}${action('stems','Stems','Prepared stems')}</div>`)
   const fx = append('#fx','unit fx-unit',`
     <div class="unit-heading">${letter}${action('fx','FX on','Toggle effect')}</div>
     <div class="fx-list">${Object.entries(fxNames).map(([key,name])=>`<button data-effect="${key}" aria-label="${name} on deck ${id}">${name}</button>`).join('')}</div>
@@ -141,7 +148,7 @@ function build(id) {
     <div class="unit-row">${action('halfgrid','½ BPM','Halve beatgrid BPM')}${action('doublegrid','2× BPM','Double beatgrid BPM')}${action('keylock','Key lock','Key lock','key-switch')}</div>
     <div class="unit-row">${action('origin','Set beat 1','Set first beat here')}${action('gridtools','Grid tools','Fine tune beat grid')}</div>`)
   const d = decks[id] = {lane,rail,mix,pads,fx,grid,track:null,request:0,loading:null,loop:4,taps:[],kills:{}, wave:$('.wave',lane),mini:$('.mini',lane),
-    title:$('.title',lane),artist:$('.track-artist',lane),elapsed:$('.elapsed',lane),remain:$('.remain',lane),bpm:$('.bpm span',lane),
+    phrase:$('.phrase-near',lane),title:$('.title',lane),artist:$('.track-artist',lane),elapsed:$('.elapsed',lane),remain:$('.remain',lane),bpm:$('.bpm span',lane),
     analysis:$('.analysis',lane),progress:$('progress',lane),stage:$('.analysis-stage',lane),pct:$('.analysis-percent',lane),
     hint:$('.grid-hint',lane),cue:$('.cue',rail),
     bar:$('.bar',lane),pitch:$('.pitch',lane),play:$('.primary',rail),queueCaption:$('.queue-caption',rail),led:$('.level-track i',mix),volume:$('input',mix),
@@ -271,19 +278,33 @@ function bindPad(id,pad) {
 // This guard also runs on keyboard commands. A disabled button alone would
 // still allow the A/L shortcuts to play the previous file during a replacement.
 function ready(id) {
+  if(backup?.restoring){toast('Wait for library restore to finish.');return false}
   const d=decks[id],s=engine.state(id)
   if(d.loading || s.loading)toast('Deck '+id+' is loading…')
   else if(s.loaded)return true
   else {openLibrary(id);toast('Choose a track for deck '+id+'.')}
   return false
 }
-function fixGrid(id,bpm,offset,confirm=false) {
+function fixGrid(id,bpm,offset,confirm=false,notify=false) {
   if(!ready(id))return
+  if(engine.state(id).flexible){
+    decks[id].gridBpm.value=number(engine.state(id).bpm)
+    toast('Remove flexible anchors in Grid tools before changing the base grid.',4700)
+    return false
+  }
   engine.setGrid(id,bpm,offset,{confirm})
   const s=engine.state(id)
   decks[id].gridBpm.value=number(s.bpm)
   updateControls(id)
-  if(s.gridReady)library.update(decks[id].track,{...s,manualGrid:true}).catch(report)
+  if(decks[id].phrase)decks[id].suggested=suggestPhrases(s)
+  if(s.gridReady){
+    const track=decks[id].track
+    if(decks[id].phrase && track)markAnalyzed(track,s)
+    library.update(track,{...s,manualGrid:true},{reportDurability:notify}).then(saved=>{
+      if(notify)toast(saved?`${id} · Beat grid saved on this device.`:`${id} · Grid applies for this session only.`)
+    }).catch(report)
+  }
+  return true
 }
 function showGrid(id) {
   choosePanel('grid')
@@ -292,9 +313,10 @@ function showGrid(id) {
 }
 function action(id,cmd,btn) {
   const d=decks[id],s=engine.state(id)
+  if(backup?.restoring)return toast('Wait for library restore to finish.')
   if(cmd==='browse'){openLibrary(id);return}
   if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id))return
-  if(cmd==='play')unlock()
+  if(cmd==='play'){lab?.close();unlock()}
   switch(cmd){
     case 'editgrid':
       showGrid(id)
@@ -307,6 +329,7 @@ function action(id,cmd,btn) {
         showGrid(unresolved)
         toast(`Set beat 1 on deck ${unresolved}, then press Play on ${id} to queue the transition.`,5200)
       } else if(mode==='armed')toast(`${id} · Queued for ${launchBars===1?'the next bar':launchBars+'-bar phrase'}`,1800,id)
+      else if(mode==='flexible')toast('This combination cannot stay in sync. Try a fixed grid or play it solo.',4300)
       else if(mode==='loop')toast('Exit the loop or use a loop aligned with the selected launch timing.')
       else if(mode==='range')toast('The decks are too far apart in tempo to sync.')
       else if(mode==='ending')toast(launchBars===1?'The playing track ends too soon for the next bar.':'The playing track ends too soon for that phrase. Choose a shorter launch in Settings.')
@@ -352,15 +375,16 @@ function action(id,cmd,btn) {
       d.taps.push(now)
       if(d.taps.length<3){toast('Keep tapping the beat…',1400);return}
       const bpm=Math.round(60000*(d.taps.length-1)/(now-d.taps[0])*10)/10
-      if(bpm>=35 && bpm<=320){fixGrid(id,bpm,s.offset);toast(`${id} · ${number(bpm)} BPM`,1400)}
+      if(bpm>=35 && bpm<=320 && fixGrid(id,bpm,s.offset)){toast(`${id} · ${number(bpm)} BPM`,1400)}
       break
     }
     case 'speedreset':engine.setRate(id,1);break
     case 'saved':showSaved(id);return
+    case 'stems':stems?.open(id);return
     case 'keylock':return toggleKeyLock(id)
     case 'halfgrid':case 'doublegrid':fixGrid(id,s.bpm*(cmd==='halfgrid'?.5:2),s.offset);break
     case 'gridtools':showGridTools(id);return
-    case 'origin':fixGrid(id,s.bpm,s.position,true);toast(`${id} · Beat 1 set at the playhead`);break
+    case 'origin':if(fixGrid(id,s.bpm,s.position,true))toast(`${id} · Beat 1 set at the playhead`);break
   }
   updateControls(id);updateControls(other(id))
 }
@@ -383,8 +407,8 @@ function updateControls(id) {
   const kl=get(d.grid,'keylock')
   if(kl){
     press(kl,s.keyLock)
-    kl.disabled=!s.loaded || !!s.keyLockPending || s.keyLockSupported===false
-    kl.title=s.keyLockError||(s.keyLockSupported===false?'Key lock is unavailable on this browser.':'Keep original pitch when changing tempo')
+    kl.disabled=!s.loaded || !!s.keyLockPending || s.keyLockSupported===false || s.flexible
+    kl.title=s.flexible?'Flexible grids use speed changes that also change pitch.':s.keyLockError||(s.keyLockSupported===false?'Key lock is unavailable on this browser.':'Keep original pitch when changing tempo')
     put(kl,s.keyLockPending?'Starting…':'Key lock')
   }
   const lp=get(d.pads,'loop')
@@ -457,7 +481,7 @@ function resizeCanvas(canvas) {
 function geometry(d,s) {
   const w=d.screen?.w||d.wave.clientWidth
   const pixels=(w>560?Math.max(74,w/13.1):Math.max(46,w/7.8))*zoom
-  return {cursor:Math.round(w*.265),perSecond:pixels/s.rate}
+  return {cursor:Math.round(w*.265),perSecond:pixels*(s.flexible?s.sourceBpm/s.bpm:1)/s.rate}
 }
 function waveShape(ctx,s,w,h,start,end,channels,overview=false) {
   const [body,bass,high]=channels, count=s.peaks.length
@@ -539,8 +563,9 @@ function detailed(id,d,s) {
     ctx.fillStyle='#bdcee7';ctx.textAlign='center';ctx.font='13px DM, sans-serif'
     ctx.fillText(d.loading?'Analyzing audio…':'Tap the title to choose a track',w*.5,h*.5+4);return
   }
-  const step=60/s.bpm,barPx=step*4*perSecond
-  const low=Math.ceil((start-s.offset)/step),high=Math.ceil((end-s.offset)/step)
+  const step=60/s.bpm,barPx=240/(s.sourceBpm||s.bpm)*perSecond
+  const low=Math.ceil(s.flexible?beatAt(s,start):(start-s.offset)/step)
+  const high=Math.ceil(s.flexible?beatAt(s,end):(end-s.offset)/step)
   const ruler=h>44?15:11
   const waveH=h-ruler-1
   ctx.fillStyle='#201c26';ctx.fillRect(0,ruler,w,waveH)
@@ -553,7 +578,7 @@ function detailed(id,d,s) {
   ctx.fillStyle='#504a56';ctx.fillRect(0,ruler+waveH/2,w,1)
   waveTiles(id,d,s,start,perSecond,ruler,waveH)
   for(let i=low;i<=high;i++) {
-    const time=i*step+s.offset
+    const time=s.flexible?timeAt(s,i):i*step+s.offset
     if(time<-.0001||time>s.duration)continue
     const x=Math.round((time-start)*perSecond)
     const phrase=i%32===0,down=i%4===0
@@ -603,6 +628,7 @@ function overview(id,d,s) {
   }
   ctx.fillStyle='#ffbb4a'
   for(const t of s.hotcues)if(t!=null)ctx.fillRect(t/s.duration*w,0,2,h/2)
+  if(d.phrase)drawPhrases(ctx,w,h,s.duration,d.prepared?.phrases,d.suggested)
   ctx.fillStyle='#fff9e2';ctx.fillRect(x-1,0,2,h)
 }
 function bindWave(id,el) {
@@ -662,10 +688,17 @@ function render(id,s) {
   if(!s.armed)clearQueueNotice(id)
   if(d.loading || s.loading){
     if(d.peak!==0){d.peak=0;d.led.style.clipPath='inset(100% 0 0 0)'}
+    if(d.phrase)d.phrase.hidden=true
+    if(backup)backup.observe(id,d.track,s,false)
     d.wasPlaying=d.wasArmed=d.dirty=false
     return false
   }
   crateUI?.observe(id,s,d.track)
+  if(backup){
+    const send=id==='A'?1-engine.x:1+engine.x
+    const audible=s.playing&&!s.params?.mute&&output>0&&send>1e-5&&s.params?.volume>0&&s.level>.001
+    backup.observe(id,d.track,s,audible)
+  }
   if(s.armed && d.queueCaption)put(d.queueCaption,launchBars===1?'NEXT BAR':`${launchBars}-BAR · ${Math.max(1,Math.ceil(s.launchIn||0))}s`)
   const tick=Math.floor(s.position*100)
   const changed=d.dirty || d.last!==tick || d.mode!==s.sync || d.wasPlaying!==s.playing || d.wasArmed!==s.armed || d.rateLast!==s.rate
@@ -680,7 +713,12 @@ function render(id,s) {
       if(!d.play.disabled)d.play.title=s.armed?`Queued for ${launchLabel}. Press to cancel.`:(running?'Pause deck':`Play solo, or launch on ${launchLabel} when the other deck is playing.`)
       d.mode=s.sync;d.wasPlaying=s.playing;d.wasArmed=s.armed;d.rateLast=s.rate
     }
-    const beat=s.loaded && s.gridReady?Math.floor((s.position-s.offset)*s.bpm/60+.00001):-1
+    const beat=s.loaded && s.gridReady?Math.floor((s.flexible?beatAt(s,s.position):(s.position-s.offset)*s.bpm/60)+.00001):-1
+    if(d.phrase){
+      const phrase=s.loaded?phraseCountdown(s,d.prepared?.phrases,d.suggested):''
+      d.phrase.hidden=!phrase
+      put(d.phrase,phrase)
+    }
     if(d.beat!==beat || d.dirty) {
       put(d.bar,beat<0?'—':`${Math.floor(beat/4)+1}.${beat%4+1}`)
       d.beat=beat
@@ -740,6 +778,7 @@ function link(label, url) {
 }
 function openSheet(title,...children) {
   const el=$('#sheet')
+  stopGridClick?.();stopGridClick=null
   $('#sheet-title').textContent=title;$('#sheet-body').replaceChildren(...children)
   if(!el.open)el.showModal()
   el.scrollTop=0
@@ -780,11 +819,11 @@ async function toggleKeyLock(id) {
 // or recording. It is off by default and stops when the grid sheet closes.
 function gridClick(id,draft,done) {
   const ctx=engine.ctx
-  const voices=new Set()
+  const voices=new Map()
   let last=-Infinity, interval
   const stop=()=>{
     clearInterval(interval)
-    for(const osc of voices){try{osc.stop()}catch{};osc.disconnect()}
+    for(const [osc,amp] of voices){try{osc.stop()}catch{};osc.disconnect();amp.disconnect()}
     voices.clear()
   }
   const tick=()=>{
@@ -793,15 +832,16 @@ function gridClick(id,draft,done) {
       stop();done();return
     }
     const now=ctx.currentTime,period=60/s.bpm
-    const from=Math.ceil((s.position-draft())/period+.002)
-    const at=now+(draft()+from*period-s.position)/s.rate
+    const grid=s.flexible && draft()===s.offset
+    const from=Math.ceil((grid?beatAt(s,s.position):(s.position-draft())/period)+.002)
+    const at=now+(grid?(from-beatAt(s,s.position))*60/s.effectiveBpm:(draft()+from*period-s.position)/s.rate)
     if(at>now+.095 || at<now || at<=last+.022)return
     const voice=ctx.createOscillator(),amp=ctx.createGain(),accent=from%4===0
     voice.frequency.value=accent?1460:925
     amp.gain.setValueAtTime(0,at);amp.gain.linearRampToValueAtTime(accent?.042:.026,at+.002)
     amp.gain.exponentialRampToValueAtTime(.0001,at+.045)
     voice.connect(amp);amp.connect(ctx.destination)
-    voices.add(voice)
+    voices.set(voice,amp)
     voice.onended=()=>{voices.delete(voice);voice.disconnect();amp.disconnect()}
     voice.start(at);voice.stop(at+.048);last=at
   }
@@ -850,14 +890,69 @@ function showGridTools(id) {
   button('+5 ms',()=>change(anchor+.005),'Shift the entire grid 5 milliseconds later'),
   click,button('Save grid',()=>{
     if(!sameTrack())return
-    fixGrid(id,s.bpm,anchor,true);$('#sheet').close()
-    toast(`${id} · Beat grid saved on this device.`)
+    if(!fixGrid(id,s.bpm,anchor,true,true))return
+    $('#sheet').close()
   }))
   refresh()
-  openSheet(`${id} · Fine tune beat grid`,create('p','If the kicks line up but the bar is wrong, move beat 1 by a beat. If the clicks are slightly early or late, shift the whole grid by 5 ms.'),tools)
-  $('#sheet').addEventListener('close',stop,{once:true})
+  const phrase=phraseEditor({state:()=>engine.state(id),markers:d.prepared?.phrases,suggestions:d.suggested,
+    active:sameTrack,onChange:phrases=>{invalidate(d);return storePreparation(id,{phrases})},seek:t=>{engine.seek(id,t);updateControls(id);updateControls(other(id))}})
+  openSheet(`${id} · Fine tune beat grid`,create('p','If the kicks line up but the bar is wrong, move beat 1 by a beat. If the clicks are slightly early or late, shift the grid by 5 ms.'),tools,flexEditor(id,track),phrase)
+  stopGridClick=stop
+  $('#sheet').addEventListener('close',()=>{stop();if(stopGridClick===stop)stopGridClick=null},{once:true})
 }
 
+function flexEditor(id,track) {
+  const d=decks[id],start=engine.state(id)
+  const panel=create('details','','flex-anchors'),summary=create('summary','Flexible grid')
+  const explanation=create('p','Use a second timing point if the beats drift. Scrub to a bar’s first kick before opening Grid tools, or enter its time here. Enter the bar number and add an anchor. Pause the deck before applying changes. Start with a confirmed beat 1.')
+  const anchors=(start.anchors||[]).map(x=>({...x}))
+  const list=create('ul'),row=create('div','','flex-row'),status=create('output')
+  const label=create('label','Bar '),bar=create('input'),cueLabel=create('label','Time (s) '),seconds=create('input')
+  bar.type='number';bar.inputMode='numeric';bar.min=2;bar.max=1e5;bar.step=1
+  bar.value=String(Math.max(2,Math.round(start.beat/4)+1))
+  seconds.type='number';seconds.inputMode='decimal';seconds.min=0;seconds.max=start.duration;seconds.step=.001
+  seconds.value=start.position.toFixed(3);cueLabel.append(seconds)
+  label.append(bar);status.setAttribute('role','status')
+  const current=()=>d.track===track && !d.loading && engine.state(id).offset===start.offset && engine.state(id).bpm===start.bpm
+  const button=(name,fn)=>{const b=create('button',name,'hardware');b.type='button';bind(b,'click',fn);return b}
+  const persist=async points=>{
+    if(!current()){put(status,'Grid changed. Reopen Grid tools.');return}
+    try{
+      engine.setAnchors(id,points)
+      const s=engine.state(id)
+      anchors.splice(0,anchors.length,...s.anchors)
+      d.suggested=suggestPhrases(s);panel.parentElement?.querySelector('.phrase-map')?.refreshSuggestions?.(d.suggested)
+      updateControls(id);updateControls(other(id));draw()
+      markAnalyzed(track,s)
+      const saved=await library.update(track,{...s,manualGrid:true},{reportDurability:true})
+      if(current()&&panel.isConnected)put(status,saved?'Grid updated.':'Saved for this session only.')
+    }catch(e){put(status,e.message)}
+  }
+  const draw=()=>{
+    list.replaceChildren()
+    if(!anchors.length)list.append(create('li','Fixed grid. No extra timing points.'))
+    for(const [idx,a] of anchors.entries()){
+      const li=create('li',`Bar ${a.beat/4+1} · ${a.time.toFixed(3)} s `)
+      li.append(button('Remove',()=>persist(anchors.filter((_,i)=>i!==idx))));list.append(li)
+    }
+  }
+  const add=button('Add anchor',()=>{
+    if(!current())return put(status,'Grid changed. Reopen Grid tools.')
+    if(!engine.state(id).gridReady)return put(status,'Confirm beat 1 first.')
+    const n=Number(bar.value)
+    if(!Number.isInteger(n)||n<2||n>1e5)return put(status,'Enter a whole bar number, at least 2.')
+    const beat=(n-1)*4,time=seconds.valueAsNumber
+    if(!Number.isFinite(time))return
+    return persist([...anchors.filter(a=>a.beat!==beat),{beat,time}].sort((a,b)=>a.beat-b.beat))
+  })
+  const reset=button('Clear anchors',()=>{
+    if(reset.dataset.confirm!=='yes'){reset.dataset.confirm='yes';put(reset,'Confirm clear');return}
+    delete reset.dataset.confirm;put(reset,'Clear anchors');return persist([])
+  })
+  const audition=button('Seek to time',()=>{if(current()&&Number.isFinite(seconds.valueAsNumber)){engine.seek(id,seconds.valueAsNumber);updateControls(id);updateControls(other(id))}})
+  row.append(label,cueLabel,add,audition,reset);panel.append(summary,explanation,list,row,status);draw()
+  return panel
+}
 function showSaved(id) {
   const d=decks[id],s=engine.state(id),track=d.track
   if(!track||!prep)return
@@ -920,19 +1015,29 @@ function showSaved(id) {
   } else if(!s.loop) points.append(create('p','Turn on a loop in Pads, then open Saved to store it.'))
   openSheet(title,points)
 }
+function markAnalyzed(track,state) {
+  track.analyzed=true
+  track.gridReady=state.gridReady
+  track.prepStatus=state.gridReady?'Prepared':'Check beat 1'
+  scheduleRows()
+}
 async function applyPrepSummaries() {
   if(!prep)return
   const tracks=library.list(),summaries=await prep.summaries(tracks)
   for(const track of tracks){
     const entry=summaries.get(track.id)
-    if(!entry){delete track.prepStatus;continue}
+    if(!entry)continue
     if(entry.bpm>0 && (!track.bpm || (track.source==='local' && !track.manualGrid)))track.bpm=entry.bpm
     if(entry.key&&!track.key){track.key=entry.key;track.estimatedKey=true}
-    track.prepStatus=entry.gridReady?'Prepared':'Check beat 1'
+    if(!track.analyzed){
+      track.prepStatus=entry.gridReady?'Prepared':'Check beat 1'
+      track.gridReady=entry.gridReady
+    }
   }
   scheduleRows()
 }
 async function analyzeCrate() {
+  if(backup?.restoring)return toast('Wait for library restore to finish.')
   if(!prep)return
   if(prep.running){if(prepMonitor)openSheet('Analyze this list',...prepMonitor);return}
   const tracks=visibleTracks()
@@ -964,17 +1069,44 @@ function trackInfo(track) {
   const content=[
     create('p',[track.artist,track.genre,track.duration && fmt(track.duration),track.bpm && number(track.bpm)+' BPM',track.key].filter(Boolean).join(' · '))
   ]
-  if(crateUI)content.push(crateUI.actions(track))
+  const collection=crateUI?.actions(track)
+  if(collection)content.push(collection)
+  if(lab){
+    const actions=create('div','','audition-actions')
+    const preview=create('button','Preview track','hardware')
+    bind(preview,'click',()=>{$('#sheet').close();return lab.preview(track)})
+    actions.append(preview)
+    const selector=collection?.querySelector('.pair-editor select')
+    const fallback=[decks[matchDeck]?.track,decks.A.track,decks.B.track].find(t=>t&&t.id!==track.id)
+    if(selector&&!selector.value&&fallback) {
+      selector.value=fallback.id
+      selector.dispatchEvent(new Event('change'))
+    }
+    const readLead=()=>selector?library.list().find(t=>t.id===selector.value&&t.id!==track.id):fallback
+    if(selector||fallback){
+      const plan=create('button','Transition Lab','hardware ivory'),caption=create('p')
+      const refresh=()=>{
+        const lead=readLead()
+        plan.disabled=!lead
+        put(caption,lead?`Rehearse ${lead.title} → ${track.title}. Pause both decks before listening here.`:'Choose the outgoing track above to rehearse a transition.')
+      }
+      selector?.addEventListener('change',refresh)
+      bind(plan,'click',()=>{const lead=readLead();if(lead){$('#sheet').close();return lab.open(lead,track)}})
+      actions.append(plan);content.push(caption);refresh()
+    }
+    content.push(actions)
+  }
   if(track.source==='local') {
     content.push(create('p',track.temporary?'Available for this session only.':'This copy lives in your browser on this device.'))
     const remove=create('button','Remove from library','hardware')
     bind(remove,'click',async()=>{
+      if(backup?.restoring)return toast('Wait for library restore to finish.')
       if(remove.dataset.confirm!=='yes'){
         remove.dataset.confirm='yes';remove.textContent='Confirm removal';return
       }
       if(await library.remove(track)){
         crateUI?.forget(track.id)
-        prep?.remove(track).catch(report)
+        prep?.remove(track).catch(report);stems?.remove(track).catch(report)
         $('#sheet').close()
         toast('Removed from this library. Your original file is untouched.')
       }
@@ -1020,6 +1152,7 @@ function loadIdle(track) {
   else toast('Both decks in use. Pause one to load a track.')
 }
 async function loadTrack(id,track,{startup=false}={}) {
+  if(backup?.restoring)return toast('Wait for library restore to finish.')
   const d=decks[id],s=engine.state(id)
   if(s.playing||s.armed) {
     if($('#protect').checked){toast('Pause '+id+' first · Load protection is on.');return}
@@ -1047,10 +1180,11 @@ async function loadTrack(id,track,{startup=false}={}) {
       }
     })
     if(d.request!==request)return
-    d.track=track;d.prepared=saved?{cue:saved.cue,hotcues:saved.hotcues,names:saved.names,loops:saved.loops}:null
+    d.track=track;d.prepared=saved?{cue:saved.cue,hotcues:saved.hotcues,names:saved.names,loops:saved.loops,phrases:saved.phrases}:null
     if(saved)engine.prepareDeck(id,saved)
     d.loop=4;d.taps=[];d.cache=null;d.tiles=null
     const state=engine.state(id)
+    if(d.phrase){d.suggested=suggestPhrases(state);markAnalyzed(track,state)}
     if(!state.manualGrid)library.update(track,state).catch(report)
     if(!state.gridReady && !startup)toast(`${id} · Ready to play solo. For next-bar sync, line up beat 1 in Grid.`,5200)
     else if(!startup)toast(`${id} · ${track.title}`)
@@ -1105,6 +1239,7 @@ function refreshMatches(a,b,force=false) {
     item.tag.hidden=!tier
     put(item.tag,tier?`${m.label} · ${m.delta}`:'')
     item.info.setAttribute('aria-label',item.baseLabel+(tier?`. ${m.label}, ${m.delta} from playing deck.`:''))
+    crateUI?.decoratePair?.(item,basis)
   }
   const area=$('#rows')
   if(sortBy!==1 || $('#sort').disabled)return
@@ -1197,9 +1332,10 @@ function drawRows() {
   if(library.error)note(library.error)
 }
 async function importTracks(files) {
+  if(backup?.restoring)return toast('Wait for library restore to finish.')
   if(!files.length)return
   openLibrary();$('#search').value=''
-  note('Reading MP3s…')
+  note('Reading MP3s…');imports++
   try {
     const {added,duplicates,temporary,errors}=await library.importFiles(files,(done,total)=>note(`Importing ${done}/${total}…`))
     crateUI?.reset()
@@ -1211,7 +1347,7 @@ async function importTracks(files) {
       for(const err of errors)details.append(create('li',err))
       openSheet('MP3 import',create('p',status),details)
     }
-  }finally{$('#files').value=''}
+  }finally{imports--;$('#files').value=''}
 }
 
 let sessionStart=0, busy=false
@@ -1222,23 +1358,32 @@ function takeDialog() {
   $('#sheet').addEventListener('close',()=>{player.pause();player.removeAttribute('src');player.load()},{once:true})
   const save=create('a','Save MP3','hardware ivory')
   save.href=lastTake.url;save.download=lastTake.name
-  openSheet('Mix recorded',create('p','Listen back or save your MP3. Save it before recording another take or closing D-DJ.'),player,save)
+  bind(save,'click',()=>{if(lastTake?.url===save.href)lastTake.saved=true})
+  const files=create('div','','audition-actions');files.append(save)
+  const tracklist=backup?.tracklistButton?.(lastTake.tracklist)
+  if(tracklist)files.append(tracklist)
+  openSheet('Mix recorded',create('p','Listen back or save your MP3. Save it before recording another take or closing D-DJ.'),player,files)
 }
 async function record(stop=false) {
+  if(backup?.restoring)return toast('Wait for library restore to finish.')
   if(busy)return
   busy=true
   const btn=$('#rec')
   btn.disabled=true
   try {
     if(!stop){
+      lab?.close()
       await engine.record()
+      backup?.beginRecording?.()
       sessionStart=performance.now();wake();press(btn,true);btn.setAttribute('aria-label','Stop recording')
       toast('Recording the master · 90 min maximum')
     } else {
       put($('#rec-label'),'SAVE')
+      const tracklist=backup?.endRecording?.()
       const blob=await engine.stopRecording()
       if(lastTake)URL.revokeObjectURL(lastTake.url)
       lastTake={url:URL.createObjectURL(blob),name:'D-DJ-'+new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')+'.mp3'}
+      lastTake.tracklist=tracklist
       $('#latest-mix').hidden=false
       takeDialog()
     }
@@ -1254,7 +1399,7 @@ function cross(value) {
 }
 function master(value) {
   $('#master').value=String(value)
-  engine.master(value/100)
+  output=value/100;engine.master(output)
   put($('#master-value'),value+'%');put($('#output-label'),value+'%')
 }
 function keyCommand(ev) {
@@ -1359,8 +1504,18 @@ async function boot() {
   setup()
   await library.init()
   prep=preparation
+  const isLive=()=>engine.recording||busy||ids.some(id=>engine.state(id).playing||engine.state(id).armed)
+  lab=createTransitionLab({library,prep,isLive,pairButton:(a,b)=>crateUI?.pairButton?.(a,b),bufferFor:t=>{
+    const id=ids.find(id=>decks[id]?.track?.id===t.id&&!decks[id].loading)
+    return id?{buffer:engine.decks[id].originalBuffer||engine.decks[id].buffer,...engine.state(id)}:null
+  }})
+  stems=createPreparedStems({engine,decks,openSheet,toast,onChange:id=>updateControls(id)})
   crateUI=mountCrates({root:$('#crate'),tracks:()=>library.list(),redraw:scheduleRows,toast,openSheet,analyze:analyzeCrate,
-    selectSource:which=>setSource(which)})
+    selectSource:which=>setSource(which),reference:()=>matchDeck?decks[matchDeck]?.track:null})
+  backup=mountBackup({library,prep,crateUI,openSheet,toast,clock:()=>engine.ctx?.currentTime,
+    canRestore:()=>!isLive()&&(!lastTake||lastTake.saved)&&!imports&&!ids.some(id=>decks[id].loading),
+    onlyInSession:()=>library.list().filter(t=>t.temporary).length})
+  $('#backup-slot').append(backup.button())
   drawRows()
   applyPrepSummaries().catch(report)
   const web=library.list('','web')

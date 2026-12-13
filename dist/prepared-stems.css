@@ -1,0 +1,17 @@
+.stem-bank, .stem-body {display:grid; gap:12px; min-width:0}
+.stem-bank h3 {color:var(--track); font-size:1.08rem; overflow-wrap:anywhere}
+.stem-bank .stem-hint, .stem-bank .stem-status {font-size:.85rem; color:#dad5ce}
+.stem-bank .stem-status:not(:empty) {border-left:3px solid var(--track); padding-left:10px}
+.stem-bank .stem-status:empty {display:none}
+.stem-actions, .stem-option {display:flex; align-items:center; flex-wrap:wrap; gap:10px}
+.stem-option {min-height:40px; cursor:pointer}
+.stem-option input {width:21px; height:21px; accent-color:var(--track); margin:0}
+.stem-strip {display:grid; grid-template-columns:minmax(0,1fr) 50px auto; grid-template-rows:auto 32px; gap:0 8px; align-items:center;
+  padding:8px 10px 2px; border-radius:7px; background:linear-gradient(165deg,#121215,#201e20); box-shadow:inset 0 2px 4px #0008,0 1px 0 #fff2}
+.stem-strip span {overflow-wrap:anywhere; font-weight:750}
+.stem-strip output {font:400 .87rem var(--mono); color:var(--track); text-align:right}
+.stem-strip input[type=range] {grid-column:1/3; width:100%; height:32px; margin:0; appearance:auto; -webkit-appearance:auto; accent-color:var(--track)}
+.stem-strip button.hardware {grid-column:3; grid-row:1/3; min-width:66px; padding:0 8px; height:45px}
+.stem-strip.is-muted button.hardware {background:#a42832; color:white; box-shadow:inset 0 2px 4px #0005,0 0 10px #ee362627}
+.stem-strip.is-muted output {color:#ff958a}
+.stem-bank .stem-forget {color:#ffc8c2}
