@@ -576,6 +576,7 @@ function trackInfo(track) {
     content.push(remove)
   } else {
     if(track.credit)content.push(create('p',track.credit))
+    if(track.gridStatus==='tempo-only')content.push(create('p','Tempo match only: the kick pattern did not yield a reliable grid. In Grid, set Beat 1 manually to enable beat lock.'))
     if(track.sourceUrl)content.push(link('Artist & source',track.sourceUrl))
     if(track.licenseUrl)content.push(link(track.license||'License',track.licenseUrl))
     if(track.downloadUrl)content.push(link('Original recording',track.downloadUrl))

@@ -142,7 +142,9 @@ for (const track of tracks) {
   const digest = createHash('sha256').update(bytes).digest('hex');
   check(track.sha256 === digest, id + ': audio differs from the credited release file');
   check(/^[a-f0-9]{64}$/.test(track.sourceSha256), id + ': missing original source fingerprint');
-  check(Number.isInteger(track.bars) && track.bars > 0 && Math.abs(duration - track.bars * 240 / bpm) < 0.01,
+  const editBpm = track.editBpm ?? bpm;
+  check(Number.isFinite(editBpm) && editBpm >= 30 && editBpm <= 300, id + ': invalid edit BPM');
+  check(Number.isInteger(track.bars) && track.bars > 0 && Math.abs(duration - track.bars * 240 / editBpm) < 0.01,
     id + ': claimed bars and tempo do not match the cut duration');
   check(!digests.has(digest), id + ': byte-for-byte duplicate MP3');
   digests.add(digest);

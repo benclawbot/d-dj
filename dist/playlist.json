@@ -11,7 +11,7 @@
     "id": "bang",
     "url": "music/bang.mp3",
     "duration": 137.142857,
-    "offset": 0.19754,
+    "offset": 0.18959,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Bang by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -19,7 +19,8 @@
     "gainDb": -6.4,
     "sourceSha256": "e6b473172c21100c696ffc97a3b67c34b6aeffc4070ea5fc5555c8eca92005a1",
     "sha256": "41600f3da88ee440ab343a0665271372fc6a438eb494b35a25eb4b9a336b119b",
-    "confidence": 0.411
+    "confidence": 0.348,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Eliana Noé",
@@ -33,7 +34,7 @@
     "id": "saint-nicholas-acid",
     "url": "music/saint-nicholas-acid.mp3",
     "duration": 136.170213,
-    "offset": 0.12633,
+    "offset": 0.08941,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Saint Nicholas (Acid Mix) by Eliana Noé · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -41,7 +42,8 @@
     "gainDb": -7.7,
     "sourceSha256": "c3d63c425333f697da1bcd1560125d2d58dc0ce78d511816b89b602b3023d8d2",
     "sha256": "891d2e18bc3cee870af551b2d2e9b9916bbf9e9805c75a6991ff3959fddddda8",
-    "confidence": 0.309
+    "confidence": 0.275,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Darksider (ARG)",
@@ -55,7 +57,7 @@
     "id": "perseverance",
     "url": "music/perseverance.mp3",
     "duration": 139.130435,
-    "offset": 0.26834,
+    "offset": 0.34862,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Perseverance by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -63,7 +65,8 @@
     "gainDb": -8.5,
     "sourceSha256": "aff7ec89ee794994a98666e12ebca759e5c0982720860f4397079934cae66ea7",
     "sha256": "c594255fae13d2f8bfe60e8896eaa9bd4707d2c0590b599f8458a0e24d3831e4",
-    "confidence": 0.129
+    "confidence": 0.11,
+    "gridStatus": "tempo-only"
   },
   {
     "artist": "Darksider (ARG)",
@@ -77,7 +80,7 @@
     "id": "lets-sway",
     "url": "music/lets-sway.mp3",
     "duration": 134.265734,
-    "offset": 0.01311,
+    "offset": 0.03315,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Let's Sway by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -85,7 +88,8 @@
     "gainDb": -9,
     "sourceSha256": "5e1742d95880547f58873f2491ec2b5d502f536c8198b81693452e0d95bd4ab1",
     "sha256": "9843178a26fe635ead40d92ba48d0b5de13779c90976f2dc0728481572247ef5",
-    "confidence": 0.246
+    "confidence": 0.691,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Darksider (ARG)",
@@ -99,7 +103,7 @@
     "id": "not-another",
     "url": "music/not-another.mp3",
     "duration": 138.129496,
-    "offset": 0.13489,
+    "offset": 0.0741,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Not Another by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -108,7 +112,8 @@
     "sourceSha256": "1b2134d9bc971e7c68ea53a532457b9ac55b39451594ba50ed4f91418d0d1191",
     "sha256": "45ec9a7eb5da1f85de27c22d2a61e28b6981cf20bdb107c61b6ba85ddf21eb09",
     "key": "C#m",
-    "confidence": 0.164
+    "confidence": 0.409,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Eliana Noé",
@@ -122,7 +127,7 @@
     "id": "wheres-the-milk",
     "url": "music/wheres-the-milk.mp3",
     "duration": 132.413793,
-    "offset": 0.11315,
+    "offset": 0.07943,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Where's The Milk? (Regular Mix) by Eliana Noé · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -130,7 +135,8 @@
     "gainDb": -7.1,
     "sourceSha256": "007630260092c073221eb1dbfb0b830cd93a6a97e4a1314cd12cedd0e0f65526",
     "sha256": "4e2079ac6a3788ed7ae50738da025474b5024461349f3434e18ffb4d591ba8bc",
-    "confidence": 0.361
+    "confidence": 0.315,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Darksider (ARG)",
@@ -144,7 +150,7 @@
     "id": "lost",
     "url": "music/lost.mp3",
     "duration": 138.129496,
-    "offset": 0.34735,
+    "offset": 0.30662,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Lost by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -153,7 +159,8 @@
     "sourceSha256": "46fb3490ffb0dab42f77eb78db71653efdfcc6c42800fa63f86a2e1514c72008",
     "sha256": "a668f1c93ef0b5915da782b7c2f06cc459c833fd80bfcaeca24a3780e92987fb",
     "key": "Cm",
-    "confidence": 0.351
+    "confidence": 0.287,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Darksider (ARG)",
@@ -167,7 +174,7 @@
     "id": "cockzuker",
     "url": "music/cockzuker.mp3",
     "duration": 140.145985,
-    "offset": 0.05817,
+    "offset": 0.04819,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "CockZuker (ex-Fala) by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -176,7 +183,8 @@
     "sourceSha256": "9af9b3c6588be72fd0c41f11680da7eb791be5dac127d7db73dff9fcc7295512",
     "sha256": "5f14918564c060d0e570513300a9c47b23cdcf7c2880c1bdca0b0570df5eba37",
     "key": "B",
-    "confidence": 0.513
+    "confidence": 0.56,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Darksider (ARG)",
@@ -190,7 +198,7 @@
     "id": "echoes-of-freedom",
     "url": "music/echoes-of-freedom.mp3",
     "duration": 138.129496,
-    "offset": 0.08094,
+    "offset": 0.09003,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Echoes of Freedom by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -198,7 +206,8 @@
     "gainDb": -7.4,
     "sourceSha256": "c8e969e8c5d5ed2d7c8c9c6874bb5aeb3e30e46d740f2a8afc278bce087b57ae",
     "sha256": "1bd9ad7240183c77d7260ab9da4c16fb446a4daf0708fe16c5ba5b8f85d45fe3",
-    "confidence": 0.696
+    "confidence": 0.92,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "fA-Fa",
@@ -212,7 +221,7 @@
     "id": "ullyses-acid",
     "url": "music/ullyses-acid.mp3",
     "duration": 153.6,
-    "offset": 0,
+    "offset": 0.01205,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Ullyses Acid by fA-Fa · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -221,7 +230,8 @@
     "sourceSha256": "a984fc7faaf8e77f814c7974359f3481103e000405e83bf708835bc2e0148ee0",
     "sha256": "af0955b7c7ddf3d431551390bc299cbc1377254078c7a2e6bef15e71162a6530",
     "key": "B",
-    "confidence": 0.294
+    "confidence": 0.709,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "fA-Fa",
@@ -235,7 +245,7 @@
     "id": "kageri",
     "url": "music/kageri.mp3",
     "duration": 151.181102,
-    "offset": 0.05167,
+    "offset": 0.02522,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "kageri by fA-Fa · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -244,7 +254,8 @@
     "sourceSha256": "1a780bd9c91c5283e0e7458ea7b482aa09b214e6267c029cba2b057918841772",
     "sha256": "5e39d7444390e06411cf5a9cdb748b062126a9d1d6280fbaa910dea44edd0ffd",
     "key": "C",
-    "confidence": 0.236
+    "confidence": 0.694,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "fA-Fa",
@@ -258,7 +269,7 @@
     "id": "marakesh",
     "url": "music/marakesh.mp3",
     "duration": 153.6,
-    "offset": 0,
+    "offset": 0.0824,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Marakesh (Remastered) by fA-Fa · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -266,7 +277,8 @@
     "gainDb": -7,
     "sourceSha256": "c728312502e22d9e9a8e8f3b887add7574b944033516c0057be5d86eeb4fb770",
     "sha256": "20e0292977095079bc6004eedcac747498e7f410a6f4d712247be69326984c70",
-    "confidence": 0.374
+    "confidence": 0.529,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "fA-Fa",
@@ -280,7 +292,7 @@
     "id": "laideronnette",
     "url": "music/laideronnette.mp3",
     "duration": 153.6,
-    "offset": 0,
+    "offset": 0.02113,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Laideronnette (Remastered) by fA-Fa · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -289,7 +301,8 @@
     "sourceSha256": "eb0c733d8f3af8535c036d4231e7160e7f854d68e31b94b3d0c8c400d1726456",
     "sha256": "7676223108634fe27e60e3fd88ff113e585c88d025f17c36419d349b8997c7a4",
     "key": "D",
-    "confidence": 0.573
+    "confidence": 0.794,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "fA-Fa",
@@ -303,7 +316,7 @@
     "id": "facing-the-sun",
     "url": "music/facing-the-sun.mp3",
     "duration": 151.181102,
-    "offset": 0,
+    "offset": 0.0465,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Facing The Sun (Remastered) by fA-Fa · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -312,7 +325,8 @@
     "sourceSha256": "4f6719c759b8f906d7309f9e270561307d7b27ed4f3d86b0286026fb7272a5ee",
     "sha256": "6371b7d608f90566132f021996cb3daf1eb03ad4999aa11c2c3d37b317e024bc",
     "key": "G",
-    "confidence": 0.493
+    "confidence": 0.935,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "fA-Fa",
@@ -326,7 +340,7 @@
     "id": "lost-in-the-blueshell",
     "url": "music/lost-in-the-blueshell.mp3",
     "duration": 153.6,
-    "offset": 0,
+    "offset": 0.0391,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Lost In The Blueshell by fA-Fa · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -335,13 +349,14 @@
     "sourceSha256": "6b57f760d0c0963dacb831d0cddb102e9d7f95bc621202ee3ecfca3d88b477e2",
     "sha256": "aa413c70abe310c3e7f423ee314356e690c4bca85df0fc629ded6ef2d752790c",
     "key": "A",
-    "confidence": 0.419
+    "confidence": 0.784,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "fA-Fa",
     "title": "Wicked Dream Dub",
     "genre": "Detroit Techno",
-    "bpm": 125,
+    "bpm": 124.91,
     "bars": 80,
     "sourceUrl": "https://omoidelabel.bandcamp.com/track/wicked-dream-dub",
     "downloadUrl": "https://omoidelabel.bandcamp.com/album/fukae-ep",
@@ -349,7 +364,7 @@
     "id": "wicked-dream-dub",
     "url": "music/wicked-dream-dub.mp3",
     "duration": 153.6,
-    "offset": 0,
+    "offset": 0.00082,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Wicked Dream Dub by fA-Fa · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -358,7 +373,9 @@
     "sourceSha256": "936a72bf79e3d8025a30bcd25e2a792ec3b0febc4dd7ea8358a9bb15c278d2fe",
     "sha256": "e9b8b70c54beffd61ef57603ec6c50debf452fcd67a452290bb0f803c81c4a77",
     "key": "E",
-    "confidence": 0.388
+    "confidence": 0.633,
+    "editBpm": 125,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Valya Kan",
@@ -371,7 +388,7 @@
     "id": "december",
     "url": "music/december.mp3",
     "duration": 150,
-    "offset": 0,
+    "offset": 0.02388,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "December by Valya Kan · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -380,7 +397,8 @@
     "sourceSha256": "ff10e0865b1f37288c54789e2aef470ddd25cf98ebf6ca243a58e1738e73d414",
     "sha256": "c070c4dea146586fcbb4905c376f4cb4117c8133d2e402381d8a5a89d7ea5f89",
     "key": "B",
-    "confidence": 0.88
+    "confidence": 1.0,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Valya Kan",
@@ -393,7 +411,7 @@
     "id": "memories",
     "url": "music/memories.mp3",
     "duration": 153.6,
-    "offset": 0.04875,
+    "offset": 0.04033,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Memories by Valya Kan · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -402,7 +420,8 @@
     "sourceSha256": "a0d0d324f7aed315c4bc76d9b9e0ce2cf546036b670314a87d5fb533b0630440",
     "sha256": "9a919b001aef21145d431617ddde24b89a685b45462865f4343549ddabe635c8",
     "key": "Bm",
-    "confidence": 0.905
+    "confidence": 0.949,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "kai shibata",
@@ -416,7 +435,7 @@
     "id": "kurage",
     "url": "music/kurage.mp3",
     "duration": 150,
-    "offset": 0.10986,
+    "offset": 0.06337,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "海月 feat.Nostola by kai shibata · OMOIDE LABEL · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -425,7 +444,8 @@
     "sourceSha256": "76de19d8b75521e7e5d2ab44bfdd358b10bb3b885bc7f988bad426a023c1da00",
     "sha256": "55f4a3db1a75596dd2479b7fb3228bf2c399c81e0cf9f507c91f45c71b7ff363",
     "key": "C",
-    "confidence": 0.193
+    "confidence": 0.336,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "kai shibata",
@@ -448,7 +468,8 @@
     "sourceSha256": "2565ffd5afc209d6c5f263e0b0d5e047387e8d1ec3ca029591d90c84d45180bb",
     "sha256": "76b8224a4b0968d6f35b0375d4b474c796f54fb8c4a1d691e75ff0fad6c3d2bc",
     "key": "C",
-    "confidence": 0.33
+    "confidence": 0.11,
+    "gridStatus": "tempo-only"
   },
   {
     "artist": "Mr.Dee",
@@ -462,7 +483,7 @@
     "id": "storm",
     "url": "music/storm.mp3",
     "duration": 150,
-    "offset": 0,
+    "offset": 0.0395,
     "license": "CC BY 3.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
     "credit": "Storm by Mr.Dee · Shoki Recordings · Grey EP (shoki005g) · CC BY 3.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -470,7 +491,8 @@
     "gainDb": -3.1,
     "sourceSha256": "6ad9b80d9ffeab5fbd282104b0ff9372a634807637921cad30e10ccf8a3f81ea",
     "sha256": "728e8d88db2f4f6ac6dcd563b336d3bf2d841a342cee35bd96b219a8abe77f9a",
-    "confidence": 0.134
+    "confidence": 0.309,
+    "gridStatus": "kick-checked"
   },
   {
     "artist": "Artem Folevski",
@@ -492,7 +514,8 @@
     "gainDb": -2.7,
     "sourceSha256": "2565c8f41276f13a6f94fd133c0d76fce000590b667452e31f79fd32af7e452c",
     "sha256": "87db488997692457224593f6aac476a57abacdb763bbaf63f84930af4078e74a",
-    "confidence": 0.261
+    "confidence": 0.11,
+    "gridStatus": "tempo-only"
   },
   {
     "artist": "Olympic Smoker",
@@ -514,7 +537,8 @@
     "gainDb": -2.7,
     "sourceSha256": "d067fdfe16691d301be622e3ced67a93e2ccd1d5e1af2bf570fa02af8b8605be",
     "sha256": "beec73289db2d6264c7b28aad52108f4217e75cc1a1d2a381470ef5d54e0aaca",
-    "confidence": 0.079
+    "confidence": 0.079,
+    "gridStatus": "tempo-only"
   },
   {
     "artist": "DJ Gaty Lopez",
@@ -528,7 +552,7 @@
     "id": "welcome-remix",
     "url": "music/welcome-remix.mp3",
     "duration": 153.6,
-    "offset": 0.18375,
+    "offset": 0.18916,
     "license": "CC BY 3.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
     "credit": "Welcome (Remix) by DJ Gaty Lopez · Shoki Recordings · Grey EP (shoki005g) · CC BY 3.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -536,7 +560,8 @@
     "gainDb": -2.3,
     "sourceSha256": "eebaefdd6422a1fdd57ff42b435bd38cfa600ec9222a32481ff1ca4006dd3032",
     "sha256": "9860e2b17998f4ed6bd709d016991ef5c8aae0e1517032663e19001c7ef6ac03",
-    "confidence": 0.329
+    "confidence": 0.382,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "nihilore-7-bells",
@@ -556,7 +581,8 @@
     "sourceStart": 49.287716,
     "sourceSha256": "71f338c72db40aebefdc98c192f615cc7d9a6e16ce8df7aa719d1383591bb70d",
     "sha256": "44b002d3b81e39f8ec64a5a2a3f69b9978afad2b3819028d28feea72ba526d62",
-    "confidence": 0.065
+    "confidence": 0.065,
+    "gridStatus": "tempo-only"
   },
   {
     "id": "nihilore-breaking-point",
@@ -566,7 +592,7 @@
     "genre": "Dark Techno",
     "bpm": 120,
     "duration": 160,
-    "offset": 0,
+    "offset": 1.99369,
     "bars": 80,
     "license": "CC BY 4.0",
     "sourceUrl": "https://www.nihilore.com/trance-and-techno",
@@ -576,7 +602,8 @@
     "sourceStart": 43.320313,
     "sourceSha256": "6a48197156d9b5aac0697525d743c43fe6888e9b1d9bb50ffc977c0ef08ad05e",
     "sha256": "b1d04922fe10f607c8c3796511978461e4f4723d9db29de355d112724273e81a",
-    "confidence": 0.319
+    "confidence": 0.556,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "nihilore-dissent",
@@ -586,7 +613,7 @@
     "genre": "Acid / Driving Techno",
     "bpm": 135,
     "duration": 170.666667,
-    "offset": 0,
+    "offset": 1.621414,
     "bars": 96,
     "license": "CC BY 4.0",
     "sourceUrl": "https://www.nihilore.com/trance-and-techno",
@@ -596,7 +623,8 @@
     "sourceStart": 27.138889,
     "sourceSha256": "ac98693015f604fc2f56cf3471c1976629d25dea5e645dfa91214cafbbc405f4",
     "sha256": "01e702978c80a9dd1094487951645b5ed1b51351da94dc4b4c6c121c0eca1110",
-    "confidence": 0.286
+    "confidence": 0.285,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "nihilore-eigengrau",
@@ -606,7 +634,7 @@
     "genre": "Hypnotic Techno",
     "bpm": 120,
     "duration": 160,
-    "offset": 0,
+    "offset": 0.0404,
     "bars": 80,
     "license": "CC BY 4.0",
     "sourceUrl": "https://www.nihilore.com/trance-and-techno",
@@ -616,7 +644,8 @@
     "sourceStart": 24.277344,
     "sourceSha256": "c29b4347f9515ce3b3486f05c2a2887af436a1a52c325dfa790a26dd849db930",
     "sha256": "310934a3e2964c81e8aec30c7ae92b26f98d91782316ad88f0c743e778ab5d47",
-    "confidence": 0.124
+    "confidence": 0.417,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "nihilore-resistentialism",
@@ -626,7 +655,7 @@
     "genre": "Dark Groove Techno",
     "bpm": 122,
     "duration": 157.377049,
-    "offset": 0,
+    "offset": 0.0309,
     "bars": 80,
     "license": "CC BY 4.0",
     "sourceUrl": "https://www.nihilore.com/trance-and-techno",
@@ -636,7 +665,8 @@
     "sourceStart": 7.134477,
     "sourceSha256": "21a7bad89dad247573346552c22d9201f2f8125d2d271fede32502d5cf35a6cd",
     "sha256": "5e54c5345b023e4f484e215b85e269cb9000eabeeccec67512cf668d292db725",
-    "confidence": 0.323
+    "confidence": 0.377,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "nihilore-violence",
@@ -646,7 +676,7 @@
     "genre": "Industrial Techno",
     "bpm": 124,
     "duration": 170.322581,
-    "offset": 0,
+    "offset": 0.01544,
     "bars": 88,
     "license": "CC BY 4.0",
     "sourceUrl": "https://www.nihilore.com/trance-and-techno",
@@ -656,7 +686,8 @@
     "sourceStart": 38.015121,
     "sourceSha256": "8811fe2fd8014cdd26d0602712a3a81c536411af90f2c63442ae709e661114c2",
     "sha256": "0cbc7d26811c5ea43dc91ed1aaa97a2830001ef25f16587c00b96b7de8cdadfa",
-    "confidence": 0.631
+    "confidence": 0.819,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "lilith",
@@ -667,7 +698,7 @@
     "bpm": 124,
     "key": "Bm",
     "duration": 216.774194,
-    "offset": 0,
+    "offset": 0.08911,
     "license": "CC0 1.0",
     "sourceUrl": "https://bit-rage.webnode.nl/lilith-s-dream2/",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -677,7 +708,9 @@
     "sourceStart": 0.0,
     "gainDb": -5.3,
     "sourceSha256": "3326e4208bce8c0803ab953a73ae31936243b46651514a3109cf7d9f4c83f9d0",
-    "sha256": "e2256505d4d733b15bcd1770917767e14d81c18a0c8b0d9463cddf1c4ed75a03"
+    "sha256": "e2256505d4d733b15bcd1770917767e14d81c18a0c8b0d9463cddf1c4ed75a03",
+    "confidence": 0.462,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "why",
@@ -688,7 +721,7 @@
     "bpm": 126,
     "key": "Bm",
     "duration": 213.333333,
-    "offset": 0,
+    "offset": 0.05154,
     "license": "CC0 1.0",
     "sourceUrl": "https://bit-rage.webnode.nl/lilith-s-dream/",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -698,7 +731,9 @@
     "sourceStart": 243.809524,
     "gainDb": -5.9,
     "sourceSha256": "712904418e99ccea811ac7842c512c4962c60cfee3cc040bfdf4366ca3c5639d",
-    "sha256": "2d2c7e30ffc2286041ad7649a32999703c16d7bd8bb986edee6782a95a63e40e"
+    "sha256": "2d2c7e30ffc2286041ad7649a32999703c16d7bd8bb986edee6782a95a63e40e",
+    "confidence": 0.366,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "electrickery",
@@ -709,7 +744,7 @@
     "bpm": 125,
     "key": "C#m",
     "duration": 168.96,
-    "offset": 0,
+    "offset": 0.02318,
     "license": "CC0 1.0",
     "sourceUrl": "https://bit-rage.webnode.nl/electrickery/",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -719,7 +754,9 @@
     "sourceStart": 0.0,
     "gainDb": -1.1,
     "sourceSha256": "ff3bc5c57612040d36317652a87d7a4444b0c39edd8913faff0258db4dcfc319",
-    "sha256": "8012525dd4dc135d638367e49a867d86cd31b27a22ce4e7c6d9029c2e01b31f3"
+    "sha256": "8012525dd4dc135d638367e49a867d86cd31b27a22ce4e7c6d9029c2e01b31f3",
+    "confidence": 0.873,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "rebellion",
@@ -730,7 +767,7 @@
     "bpm": 128,
     "key": "F#m",
     "duration": 210.0,
-    "offset": 0,
+    "offset": 0.03219,
     "license": "CC0 1.0",
     "sourceUrl": "https://bit-rage.webnode.nl/rebellion-extinct/",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -740,7 +777,9 @@
     "sourceStart": 60.0,
     "gainDb": -7.8,
     "sourceSha256": "b0e8bd21d96df9c50de073989f1525758da5ad8091c0b1cde3d2cad0f92af8f0",
-    "sha256": "be77cb3b45b57317d7e756446f423393ece0e79ed6902135ab5c597e61976ace"
+    "sha256": "be77cb3b45b57317d7e756446f423393ece0e79ed6902135ab5c597e61976ace",
+    "confidence": 0.504,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "granada",
@@ -751,7 +790,7 @@
     "bpm": 126,
     "key": "Dm",
     "duration": 182.857143,
-    "offset": 0,
+    "offset": 0.02157,
     "license": "CC0 1.0",
     "sourceUrl": "https://bit-rage.webnode.nl/recuerdos-de-granada/",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -761,7 +800,9 @@
     "sourceStart": 165.714286,
     "gainDb": -6.7,
     "sourceSha256": "87e25fd03626f523557c3c8fa35d401f78d64130f6ff3c095423b04dd307943c",
-    "sha256": "e9e344be2ed258ab5f3289ed586ab446f40a2b502da52b0468f93b90e4620d68"
+    "sha256": "e9e344be2ed258ab5f3289ed586ab446f40a2b502da52b0468f93b90e4620d68",
+    "confidence": 0.68,
+    "gridStatus": "kick-checked"
   },
   {
     "id": "hymn",
@@ -782,6 +823,8 @@
     "sourceStart": 32.045,
     "gainDb": -6.1,
     "sourceSha256": "115b07d907b3ed958dd3fc1f3d1a27ed50f71c9c96e8fdeb21531f643719e07e",
-    "sha256": "31cb071192ebbd85773cb8a1ab081df6f22c5d25544ee07c7bc48ff47360136c"
+    "sha256": "31cb071192ebbd85773cb8a1ab081df6f22c5d25544ee07c7bc48ff47360136c",
+    "confidence": 0.11,
+    "gridStatus": "tempo-only"
   }
 ]

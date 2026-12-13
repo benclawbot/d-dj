@@ -41,6 +41,7 @@ export function parsePlaylist(json, root = MANIFEST) {
     if (offset !== undefined) item.offset = offset;
     const confidence=number(row.confidence,0,1);
     if (confidence !== undefined) item.confidence=confidence;
+    if (row.gridStatus === 'tempo-only') item.gridStatus='tempo-only';
     tracks.set(id, item);
   }
   return [...tracks.values()];
