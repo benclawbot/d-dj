@@ -163,3 +163,39 @@ test('a checked catalog bar is used only for matching web audio bytes',async t=>
   const local=await e.load('B',payload,matched)
   assert(Math.abs(local.offset-.33)>.05)
 })
+
+test('verified crate analysis is reused after decoding, not rescanned or pinned to different bytes',async t=>{
+  const payload=Uint8Array.of(18,91,65,1),audio=buffer()
+  const audioDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',payload)),x=>x.toString(16).padStart(2,'0')).join('')
+  const e=deckEngine(),prepared={...(await analyzeBuffer(audio)),duration:audio.duration}
+  e.ctx.decodeAudioData=async()=>audio
+  const stages=[],fresh=[]
+  t.mock.method(globalThis,'fetch',async path=>new Response(path.endsWith('current.mp3')?payload:Uint8Array.of(18,91,65,2)))
+  const options={prepared,onProgress:e=>stages.push(e.stage),onAnalyzed:r=>fresh.push(r)}
+  const meta={source:'web',audioDigest}
+  const cached=await e.load('A','https://example.invalid/current.mp3',meta,options)
+  assert.equal(cached.bpm,prepared.bpm)
+  assert(!stages.includes('waveform')&&!stages.includes('downbeat'))
+  assert.equal(fresh.length,0)
+  stages.length=0
+  await e.load('B','https://example.invalid/changed.mp3',meta,options)
+  assert(stages.includes('waveform')&&stages.includes('downbeat'))
+  assert.equal(fresh.length,0)
+})
+
+test('named cue positions restore to the right deck and a saved loop only activates on Recall',async()=>{
+  const e=deckEngine(),audio=buffer()
+  await e.load('A',audio,{manualGrid:true,bpm:120,offset:.12})
+  await e.load('B',audio,{manualGrid:true,bpm:128,offset:.12})
+  e.prepareDeck('A',{cue:1.12,hotcues:[1.62,null,2.12,999,-1,null,null,3.12]})
+  const a=e.state('A')
+  assert.deepEqual(a.hotcues,[1.62,null,2.12,null,null,null,null,3.12])
+  assert.equal(a.cue,1.12)
+  assert.equal(a.loop,null)
+  assert(e.state('B').hotcues.every(x=>x===null))
+  assert.equal(e.recallLoop('A',{start:2.12,end:4.12}),true)
+  assert.deepEqual(e.state('A').loop,{start:2.12,end:4.12,beats:4})
+  assert.equal(e.state('A').position,2.12)
+  assert.equal(e.state('A').playing,false)
+  assert.equal(e.recallLoop('B',{start:30,end:33}),false)
+})

@@ -25,6 +25,10 @@ export function createScanner({sampleRate:s, length:len}) {
   const peaksKick = new Float32Array(frames), lfCoeff = 1 - Math.exp(-tau * 330 / s)
   const a = 1 - Math.exp(-tau * 150 / s), b = 1 - Math.exp(-tau * 2800 / s)
   let low = 0, lf = 0, mid = 0, max = 0, oldBass = 0, oldTotal = 0, oldHigh = 0, block = 0
+  // Measure both channels, not their mono sum (which can cancel). Reuse the
+  // waveform pass: one scalar per ~400 ms and no extra PCM reads on launch.
+  let power = 0, samples = 0
+  const levels = []
   function scan(l, r = l, count = l.length) {
     for (let i0 = 0; i0 < count; i0 += step, block++) {
       const end = Math.min(count, i0 + step)
@@ -39,8 +43,14 @@ export function createScanner({sampleRate:s, length:len}) {
         peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]))
         hi = Math.max(hi, Math.abs(h)); treble += h * h; bass += low * low
         total += v * v
+        power += (l[i]*l[i] + r[i]*r[i]) * .5
       }
       bass = Math.sqrt(bass / step); total = Math.sqrt(total / step); treble = Math.sqrt(treble / step)
+      samples += end - i0
+      if (block % 80 === 79 || block === frames-1) {
+        if (power/samples > 1e-6) levels.push(power/samples)
+        power = samples = 0
+      }
       peaks[block] = peak; max = Math.max(peak,max)
       peaksKick[block] = Math.sqrt(kick / step)
       peaksLow[block] = Math.min(peak, bass * 1.55)
@@ -54,7 +64,14 @@ export function createScanner({sampleRate:s, length:len}) {
   }
   function finish(hints, alive, progress, background = false) {
     if (block !== frames) throw new Error('Incomplete waveform analysis.')
-    return analyzeFeatures({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, max, duration:len/s},
+    // Use an upper-quartile active level, so intros and breaks don't pump
+    // the whole record. Target -14 dBFS RMS, +6 dB boost ceiling and -1 dBFS
+    // sample-peak ceiling before manual trim/EQ. Not a LUFS/true-peak meter.
+    levels.sort((a,b)=>a-b)
+    const typical = levels[Math.floor(levels.length*.75)]
+    const autoGainTargetDb = typical && valid(max) && max>0
+      ? clamp(Math.min(-14-10*Math.log10(typical), -1-20*Math.log10(max)), -24, 6) : null
+    return analyzeFeatures({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, max, autoGainTargetDb, duration:len/s},
       hints, alive, progress, background)
   }
   return {scan, finish, step}
@@ -232,6 +249,7 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
   if (!enough) confidence = 0
   else if (trustedBeat && valid(hints.confidence)) confidence = clamp(hints.confidence, 0, 1)
   return {peaks, peaksLow, peaksHigh, bpm, offset, gridReady, manualGrid, gridStatus,
+    autoGainTargetDb:features.autoGainTargetDb,
     confidence:manualGrid ? 1 : confidence,
     downbeatConfidence:manualGrid ? 1 : enough ? bar.downbeatConfidence : 0}
 }
@@ -240,7 +258,7 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
 // A chunk is at most 1024 5ms frames (~1.73 MiB stereo at 44.1 kHz).
 function scanInWorker(audio, meta, signal, progress) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./analysis-worker.js?v=12',import.meta.url), {type:'module'})
+    const worker = new Worker(new URL('./analysis-worker.js?v=13',import.meta.url), {type:'module'})
     const {sampleRate, length, numberOfChannels} = audio
     const {bpm, offset, manualGrid, gridStatus, confidence} = meta
     const hints = {bpm, offset, manualGrid, gridStatus, confidence}
@@ -294,7 +312,7 @@ function scanInWorker(audio, meta, signal, progress) {
   })
 }
 
-async function analyzeTrack(audio, meta, alive, signal, progress) {
+export async function analyzeTrack(audio, meta, alive, signal, progress) {
   progress('waveform', .35)
   if (typeof Worker === 'function') {
     try { return await scanInWorker(audio, meta, signal, progress) }
@@ -309,7 +327,7 @@ async function analyzeTrack(audio, meta, alive, signal, progress) {
 
 // A reviewed bar belongs to the exact catalog master, not a substituted
 // file with the same title or a browser-local import.
-async function matchesCatalogAudio(raw,digest) {
+export async function matchesCatalogAudio(raw,digest) {
   if(!/^[a-f0-9]{64}$/.test(digest ?? '') || !globalThis.crypto?.subtle) return false
   try {
     const hash=new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',raw))
@@ -317,7 +335,7 @@ async function matchesCatalogAudio(raw,digest) {
   } catch { return false }
 }
 
-async function download(url, signal, maxBytes, progress) {
+export async function download(url, signal, maxBytes, progress) {
   const response = await fetch(url, {signal})
   if (!response.ok) throw new Error('Track download failed ('+response.status+').')
   const total = Number(response.headers.get('content-length')) || 0
@@ -351,7 +369,9 @@ async function download(url, signal, maxBytes, progress) {
 function deck(id) {
   return {id, buffer:null, loading:false, token:0, pos:0, t:0, playing:false,
     progress:0, stage:'idle', gridStatus:'empty', gridReady:false, manualGrid:false, downbeatConfidence:0,
+    keyLock:false,keyLockPending:false,keyLockError:'',keyLockToken:0,
     cue:0, rate:1, bpm:0, offset:0, confidence:0, quantize:true, sync:'off', launchRestore:null,
+    launchBars:1, autoGain:false, autoGainDb:0, autoGainTargetDb:null,
     peaks:new Float32Array(), peaksLow:new Float32Array(), peaksHigh:new Float32Array(),
     loop:null, hotcues:Array(8).fill(null), params:{volume:1,trim:0,filter:0,
       low:0,mid:0,high:0,mute:false,cueMonitor:false},
@@ -421,6 +441,65 @@ function saturator(c, crush = false) {
   return shaper
 }
 
+// Read forward from the cue into a small moving window. Loop seams are
+// unfolded here, so the audio thread can correlate across them without copying
+// or repeatedly transferring the whole AudioBuffer on a phone.
+function keyLockSource(c,d,pos,when,loop,onFailure) {
+  const buffer=d.buffer, sr=c.sampleRate, size=Math.round(sr*2)
+  const first=Math.round(pos*sr), end=loop?Math.min(buffer.length,Math.round(loop.end*sr)):buffer.length
+  const start=loop?Math.round(loop.start*sr):0
+  const length=loop?Infinity:end-first
+  const read=index=>{
+    const channels=[]
+    for(let ch=0;ch<Math.min(2,buffer.numberOfChannels);ch++) {
+      const dst=new Float32Array(size)
+      let source=first+index*size, written=0
+      while(written<size) {
+        if(source>=end) {
+          if(!loop || end<=start) break
+          source=start+mod(source-start,end-start)
+        }
+        const n=Math.min(end-source,size-written)
+        buffer.copyFromChannel(dst.subarray(written,written+n),ch,source)
+        written+=n;source+=n
+      }
+      channels.push(dst)
+    }
+    return channels
+  }
+  const pages=[read(0)]
+  if(length>size) pages.push(read(1))
+  const node=new AudioWorkletNode(c,'ddj-key-lock',{numberOfInputs:0,numberOfOutputs:1,
+    outputChannelCount:[2],parameterData:{rate:d.rate},processorOptions:{when,length,size,pages}})
+  let finished=false,stopping=false
+  const source={
+    playbackRate:node.parameters.get('rate'),
+    connect:out=>node.connect(out),
+    disconnect:()=>{node.disconnect();node.port.close()},
+    // Scheduled in the constructor so the processor can render the very
+    // first sample even if the main thread is busy painting both decks.
+    start(){},
+    stop:t=>{stopping=true;node.port.postMessage({stop:t})}
+  }
+  function finish(failed) {
+    if(finished) return
+    finished=true
+    if(failed && !stopping) onFailure()
+    source.onended?.()
+  }
+  node.onprocessorerror=()=>finish(true)
+  node.port.onmessage=({data})=>{
+    if(data.type==='page') {
+      if(stopping || finished) return
+      try {
+        const channels=read(data.index)
+        node.port.postMessage({index:data.index,channels},channels.map(a=>a.buffer))
+      } catch { finish(true) }
+    } else finish(data.type!=='ended')
+  }
+  return source
+}
+
 export class Engine {
   constructor(context = null) {
     this.decks = {A:deck('A'),B:deck('B')}
@@ -453,17 +532,17 @@ export class Engine {
     this.splitOut=gain(c,this.split?1:0)
     wire(this.splitBus,this.splitOut,c.destination)
     for (const d of Object.values(this.decks)) {
-      const trim=gain(c),eq=isolator(c,trim)
+      const leveling=gain(c,lin(d.autoGainDb)),trim=gain(c),eq=isolator(c,trim)
       const lp=filter(c,'lowpass',Math.min(20000,c.sampleRate*.45),1),hp=filter(c,'highpass',20,1)
       const clean=gain(c),filtered=gain(c,0),pre=gain(c),pfl=gain(c,0)
       const fader=gain(c),cross=gain(c,Math.SQRT1_2),dry=gain(c),wet=gain(c,0)
       const level=meter(c),voiceGain=gain(c),rollGain=gain(c,0)
-      wire(voiceGain,trim); wire(rollGain,trim)
+      wire(voiceGain,leveling,trim); wire(rollGain,leveling)
       wire(eq.out,clean,pre)
       wire(eq.out,lp,hp,filtered,pre)
       wire(pre,level.node); wire(pre,pfl,this.headphones)
       wire(pre,fader,cross,dry,this.mixBus); wire(wet,this.mixBus)
-      d.nodes={trim,eq,lp,hp,clean,filtered,pre,pfl,fader,cross,dry,wet,level,voiceGain,rollGain}
+      d.nodes={leveling,trim,eq,lp,hp,clean,filtered,pre,pfl,fader,cross,dry,wet,level,voiceGain,rollGain}
       for (const [key,value] of Object.entries(d.params)) this.set(d.id,key,value)
     }
     this.crossfade(this.x)
@@ -483,7 +562,7 @@ export class Engine {
     d.progress = d.buffer ? 1 : 0
     d.stage = d.buffer ? 'ready' : 'idle'
   }
-  async load(id, data, meta = {}, {onProgress} = {}) {
+  async load(id, data, meta = {}, {onProgress,prepared,onAnalyzed} = {}) {
     const d=this.decks[id], c=this._context()
     if (d.playing) throw new Error('Pause '+id+' before loading a new track.')
     this.cancelLoad(id)
@@ -508,7 +587,7 @@ export class Engine {
     }
     try {
       progress('fetch', 0)
-      let audio, hints=meta
+      let audio, hints=meta, verified=meta.source==='local'
       const reviewed=meta.gridStatus==='bar-checked'
       if(reviewed)hints={...meta,gridStatus:undefined}
       if (data && typeof data.getChannelData==='function') audio=data
@@ -522,19 +601,26 @@ export class Engine {
         if (!raw.byteLength) throw new Error('Empty audio file.')
         if (raw.byteLength > maxBytes) throw new Error('Track too large for this deck.')
         progress('decode', .25)
-        if(reviewed && typeof data==='string' && meta.source==='web' && await matchesCatalogAudio(raw,meta.audioDigest))hints=meta
+        if(typeof data==='string' && meta.source==='web' && (reviewed||prepared||onAnalyzed))
+          verified=await matchesCatalogAudio(raw,meta.audioDigest)
+        if(reviewed && verified)hints=meta
         if (!alive()) throw new Error('Loading superseded')
         audio=await c.decodeAudioData(raw)
       }
       if (!alive()) throw new Error('Loading superseded')
       if (!(audio.duration > .02)) throw new Error('Unable to read this audio.')
       if (audio.duration > maxSeconds) throw new Error('Track too long for this deck.')
-      const result=await analyzeTrack(audio,hints,alive,ab.signal,progress)
+      const useCache=verified && prepared && Math.abs(prepared.duration-audio.duration)<.05
+      const result=useCache?prepared:await analyzeTrack(audio,hints,alive,ab.signal,progress)
+      if(verified && !useCache && alive())onAnalyzed?.({...result,duration:audio.duration})
       if (!alive()) throw new Error('Loading superseded')
       if (d.playing) throw new Error('Deck started playing. Pause it and load again.')
       this._silence(d)
+      this._disposeKeyLock(d)
       Object.assign(d,result,{buffer:audio,rate:1,playing:false,pos:0,cue:0,t:0,loop:null,sync:'off',
         hotcues:Array(8).fill(null),metadata:meta,loading:false,launchRestore:null})
+      d.autoGainTargetDb=valid(result.autoGainTargetDb) ? clamp(result.autoGainTargetDb,-24,6) : null
+      this.setAutoGain(id,d.autoGain)
       this._unlinkFollower(d)
       this._updateEffect(d)
       progress('ready', 1)
@@ -559,12 +645,75 @@ export class Engine {
     const d=this.decks[id], c=this.ctx, armed=d.playing && d.t > c.currentTime
     const sync=d.sync==='locked' && armed ? 'armed' : d.sync
     return {loaded:!!d.buffer,loading:d.loading,playing:d.playing && !armed,armed,
+      keyLock:d.keyLock,keyLockPending:d.keyLockPending,keyLockSupported:this._keyLockSupported(d),keyLockError:d.keyLockError,
       stage:d.stage,progress:d.progress,manualGrid:d.manualGrid,gridStatus:d.gridStatus,
       gridReady:!!d.buffer && !d.loading && d.gridReady,downbeatConfidence:d.downbeatConfidence,
       position:this._position(d),duration:d.buffer?.duration || 0,rate:d.rate,bpm:d.bpm,offset:d.offset,
       effectiveBpm:d.rate*d.bpm,confidence:d.confidence,peaks:d.peaks,peaksLow:d.peaksLow,peaksHigh:d.peaksHigh,
       loop:d.loop,cue:d.cue,hotcues:d.hotcues,quantize:d.quantize,sync,
+      launchBars:d.launchBars, launchIn:armed ? Math.max(0,d.t-c.currentTime) : 0,
+      autoGain:d.autoGain, autoGainDb:d.autoGainDb, autoGainTargetDb:d.autoGainTargetDb,
       level:peak(d.nodes?.level,c),params:d.params,fx:d.fx}
+  }
+  _keyLockSupported(d) {
+    return !!globalThis.AudioWorkletNode && (!this.ctx || (!!this.ctx.audioWorklet &&
+      (!d.buffer || (d.buffer.sampleRate===this.ctx.sampleRate && d.buffer.numberOfChannels<=2))))
+  }
+  _disposeKeyLock(d) {
+    d.keyLockToken++; d.keyLockPending=false; d.keyLock=false; d.keyLockError=''
+  }
+  _switchKeyLock(d,enabled,message='') {
+    const changed=d.keyLock!==enabled
+    d.keyLock=enabled;d.keyLockError=message;d.keyLockPending=false
+    if(changed && d.playing) {
+      const now=this.ctx.currentTime
+      this._start(d,this._position(d,now),Math.max(now,d.t))
+    }
+  }
+  async setKeyLock(id,enabled) {
+    const d=this.decks[id]
+    if(enabled && d.keyLock) return true
+    const request=++d.keyLockToken
+    if(!enabled) { this._switchKeyLock(d,false);return false }
+    if(!d.buffer || d.loading) throw new Error('Load a track first.')
+    if(!this._keyLockSupported(d)) {
+      d.keyLockError='Key lock needs stereo or mono audio and AudioWorklet over HTTPS.'
+      throw new Error(d.keyLockError)
+    }
+    d.keyLockPending=true;d.keyLockError=''
+    try {
+      this.keyLockReady??=this.ctx.audioWorklet.addModule(new URL('./key-lock.js',import.meta.url))
+        .catch(error=>{this.keyLockReady=null;throw error})
+      await this.keyLockReady
+    } catch {
+      if(request!==d.keyLockToken) return false
+      this._switchKeyLock(d,false,'Key lock could not load. Normal playback is available.')
+      throw new Error(d.keyLockError)
+    }
+    if(request!==d.keyLockToken) return false
+    this._switchKeyLock(d,true)
+    if(!d.keyLock) throw new Error(d.keyLockError)
+    return true
+  }
+  _source(d,pos,when,loop) {
+    if(d.keyLock) {
+      const token=d.keyLockToken
+      try {
+        return keyLockSource(this.ctx,d,pos,when,loop,()=>{
+          if(token===d.keyLockToken && d.keyLock) {
+            this._switchKeyLock(d,false,'Key lock stopped. Using normal playback.')
+            this.onKeyLockError?.(d.id,d.keyLockError)
+          }
+        })
+      } catch {
+        d.keyLock=false;d.keyLockError='Key lock unavailable. Using normal playback.'
+        this.onKeyLockError?.(d.id,d.keyLockError)
+      }
+    }
+    const source=this.ctx.createBufferSource()
+    source.buffer=d.buffer;source.playbackRate.value=d.rate
+    if(loop) {source.loop=true;source.loopStart=loop.start;source.loopEnd=loop.end}
+    return source
   }
   meter() { return peak(this.masterMeter,this.ctx) }
   _silence(d, when = this.ctx.currentTime) {
@@ -584,9 +733,7 @@ export class Engine {
     const c=this.ctx
     this._silence(d)
     pos = clamp(pos,0,Math.max(0,d.buffer.duration-.0001))
-    const source=c.createBufferSource(), out=gain(c,0)
-    source.buffer=d.buffer; source.playbackRate.value=d.rate
-    if (d.loop) { source.loop=true;source.loopStart=d.loop.start;source.loopEnd=d.loop.end }
+    const source=this._source(d,pos,when,d.loop), out=gain(c,0)
     wire(source,out,d.nodes.voiceGain)
     const voice={source,out,start:when}
     d.voice=voice;d.pos=pos;d.t=when;d.playing=true
@@ -635,6 +782,28 @@ export class Engine {
     this._unlinkFollower(d)
   }
   toggle(id) { this.decks[id].playing ? this.pause(id) : this.play(id) }
+  setAutoGain(id,enabled) {
+    const d=this.decks[id], level=d.nodes?.leveling?.gain
+    d.autoGain=!!enabled
+    d.autoGainDb=d.autoGain ? d.autoGainTargetDb ?? 0 : 0
+    if (level) {
+      const now=this.ctx.currentTime, value=lin(d.autoGainDb)
+      if (d.playing && now>=d.t) ramp(level,value,this.ctx,.025)
+      else {
+        level.cancelScheduledValues(now)
+        level.setValueAtTime(value,now)
+      }
+    }
+    return d.autoGainDb
+  }
+  setLaunchBars(id,bars) {
+    const d=this.decks[id]
+    if ([1,8,16].includes(+bars) && d.launchBars!==+bars) {
+      this._cancelLaunch(d)
+      d.launchBars=+bars
+    }
+    return d.launchBars
+  }
   toggleAutoPlay(id) {
     const d=this.decks[id],lead=this.decks[other(id)]
     if(!d.buffer) return 'off'
@@ -644,7 +813,7 @@ export class Engine {
     if(lead.t>this.ctx.currentTime || lead.loading)return 'wait'
     if(!d.gridReady || !lead.gridReady)return 'grid'
     // The incoming Play action never falls back to an unsynced start.
-    return this.match(id,{quantum:4,requireBar:true})
+    return this.match(id,{quantum:4*d.launchBars,requireBar:true})
   }
   _snap(d, t, step=1) {
     const size = step * 60/d.bpm
@@ -716,19 +885,26 @@ export class Engine {
     d.sync='off'
   }
   match(id,{quantum=4,requireBar=false}={}) {
-    quantum=quantum===1?1:4
+    quantum=[1,4,32,64].includes(quantum)?quantum:4
     const d=this.decks[id],lead=this.decks[other(id)],c=this.ctx
     if(!d.buffer || !lead.buffer) throw new Error('Load both decks to match.')
     if(d.loading || lead.loading || !d.gridReady || !lead.gridReady)
       throw new Error('Finish analysis and set Beat 1 on both decks first.')
     const now=c.currentTime, ratio=lead.bpm*lead.rate/d.bpm
-    if(!Number.isFinite(ratio) || ratio<.25 || ratio>4) {
+    if(!valid(ratio) || ratio<.25 || ratio>4 || !(lead.bpm>0 && d.bpm>0 && lead.rate>0)
+      || !valid(lead.offset) || !valid(d.offset)) {
       if(requireBar)return 'range'
       throw new Error('Correct the beat grids before matching.')
     }
     if(lead.playing && lead.t>now) throw new Error('Wait for the other deck to start.')
-    const irregular = x => x.loop && (x.loop.beats % quantum !== 0 ||
-      Math.abs((x.loop.start-x.offset)*x.bpm/(60*quantum)-Math.round((x.loop.start-x.offset)*x.bpm/(60*quantum))) > .001)
+    const irregular = x => {
+      if (!x.loop) return false
+      const {start,end,beats}=x.loop
+      const grid=(start-x.offset)*x.bpm/60
+      return !valid(grid) || !valid(end) || !(beats>0) || beats%quantum!==0 ||
+        Math.abs((end-start)*x.bpm/60-beats)>1e-5 ||
+        Math.abs(grid-Math.round(grid/quantum)*quantum)>.001
+    }
     const loopMismatch=irregular(d) || irregular(lead)
     if(requireBar && loopMismatch)return 'loop'
     const masterBeat=60/lead.bpm, leadPos=this._position(lead,now)
@@ -736,9 +912,22 @@ export class Engine {
     const outBeat=masterBeat/lead.rate
     const wait=(quantum-phase)*outBeat
     const delay=wait<.025 ? wait+quantum*outBeat : wait
-    if(requireBar && !lead.loop && leadPos+delay*lead.rate>=lead.buffer.duration)return 'ending'
+    // Preflight both windows before changing any rates or queuing a voice.
+    // Timing is relative to each track's own Beat 1, never to wall-clock time.
+    const beat=60/d.bpm, span=quantum*beat
+    const pos=this._position(d,now), own=(pos-d.offset)/beat
+    const first=Math.ceil(-d.offset/span-1e-9)
+    let start=d.offset+Math.max(first,Math.round(own/quantum))*span
+    if(d.loop) start=d.loop.start
+    else if(pos>=d.buffer.duration-.0001 || (quantum<=4 && start>=d.buffer.duration))
+      start=d.offset+first*span
+    start=Math.max(0,start)
+    if(requireBar) {
+      const boundary=leadPos+delay*lead.rate
+      if(!lead.loop && boundary+quantum*masterBeat>lead.buffer.duration+1e-6)return 'ending'
+      if(!d.loop && start+span>d.buffer.duration+1e-6)return 'short'
+    }
     if (lead.sync!=='off') lead.sync='off'
-    const pos=this._position(d,now)
     if (!d.playing && lead.playing && !loopMismatch) d.launchRestore={pos,rate:d.rate}
     this._speed(d,ratio,now)
     if (!lead.playing || loopMismatch) {
@@ -746,17 +935,7 @@ export class Engine {
       d.sync='tempo'
       return 'tempo'
     }
-    const beat=60/d.bpm
-    const own=(pos-d.offset)/beat
     if (!d.playing || d.t>now) {
-      // Snap the source cue to the requested beat/bar. Schedule on AudioContext
-      // time so background UI delays cannot move the launch.
-      const span=quantum*beat
-      const first=Math.ceil(-d.offset/span)
-      let start=d.offset+Math.max(first,Math.round(own/quantum))*span
-      if(d.loop) start=d.loop.start
-      if(start>=d.buffer.duration || (!d.loop && pos>=d.buffer.duration-.0001))
-        start=d.offset+first*span
       this._start(d,start,now+delay)
     } else {
       let target=d.offset + (Math.round((own-phase)/quantum)*quantum+phase)*beat
@@ -781,12 +960,20 @@ export class Engine {
     if (!beats || beats<=0) {
       if(!d.loop) return
       d.loop=null
+      // Releasing an aligned loop near the end must not strand a pending
+      // launch without a full window. Keep its original clock deadline.
+      for (const x of [d,this.decks[other(id)]]) {
+        if (x.sync!=='locked' || !x.playing || x.t<=this.ctx.currentTime) continue
+        const toStart=x===d ? 0 : (x.t-this.ctx.currentTime)*d.rate
+        const span=(x.launchQuantum||4)*60/d.bpm
+        if (pos+toStart+span>d.buffer.duration+1e-6 && this._cancelLaunch(x) && x===d) p=d.pos
+      }
     } else {
       beats=clamp(finite(beats,4),.125,128)
       const beat=60/d.bpm, width=beats*beat
       if(width>d.buffer.duration) throw new Error('Loop is longer than this track.')
       const step=beat*Math.min(1,beats)
-      let start=d.loop?.start ?? (d.quantize ? d.offset+Math.floor((pos-d.offset)/step)*step : pos)
+      let start=d.loop?.start ?? (d.quantize ? d.offset+Math.floor((pos-d.offset)/step+1e-9)*step : pos)
       start=clamp(start,0,d.buffer.duration-width)
       if(pos<start || pos>=start+width) p=start+mod(pos-start,width)
       d.loop={start,end:start+width,beats}
@@ -794,21 +981,49 @@ export class Engine {
       for (const x of [d,this.decks[other(id)]]) {
         if (x.sync!=='locked') continue
         const quantum=x.launchQuantum||4
-        const shift=(p-pos)/(beat*quantum)
+        const shift=(p-pos)/beat
         // A live off-bar loop must invalidate the queued source, not merely
         // its sync badge. Already audible decks may continue at matched tempo.
         const queued=x.playing && x.t>this.ctx.currentTime
-        const phase=queued ? startBeat/quantum : startBeat
-        if (beats%quantum!==0 || Math.abs(shift-Math.round(shift))>.001 ||
-            Math.abs(phase-Math.round(phase))>.001) {
+        const group=queued ? quantum : 1
+        if (beats%quantum!==0 || Math.abs(shift-Math.round(shift/quantum)*quantum)>.001 ||
+            Math.abs(startBeat-Math.round(startBeat/group)*group)>.001) {
           if (queued && this._cancelLaunch(x)) {
-            if(x===d) p=d.pos
+            // The snapped phrase may be far from the user's original cue.
+            // Re-anchor a newly requested loop there, not on the canceled voice.
+            if (x===d) {
+              d.loop=null
+              return this.loop(id,beats)
+            }
           } else x.sync='tempo'
         }
       }
     }
     if(d.playing) this._start(d,p,armed ? d.t : this.ctx.currentTime)
     else d.pos=p
+  }
+  prepareDeck(id,{cue=null,hotcues=[]}={}) {
+    const d=this.decks[id]
+    if(!d.buffer || d.loading || d.playing)return
+    const validPoint=v=>typeof v==='number' && Number.isFinite(v) && v>=0 && v<d.buffer.duration
+    if(validPoint(cue))d.cue=cue
+    d.hotcues=Array.from({length:8},(_,i)=>{
+      const saved=hotcues[i],point=typeof saved==='number'?saved:saved?.position
+      return validPoint(point)?point:null
+    })
+  }
+  recallLoop(id,{start,end}) {
+    const d=this.decks[id]
+    if(!d.buffer || d.loading || !Number.isFinite(start) || !Number.isFinite(end)
+      || start<0 || end> d.buffer.duration + .02 || end-start<.01)return false
+    end=Math.min(end,d.buffer.duration)
+    this.unsync(id)
+    this._unlinkFollower(d)
+    const raw=(end-start)*d.bpm/60, nearest=Math.round(raw*8)/8
+    d.loop={start,end,beats:Math.abs(raw-nearest)<1e-6?nearest:raw}
+    if(d.playing)this._start(d,start)
+    else d.pos=start
+    return true
   }
   hotcue(id,index,clear=false) {
     const d=this.decks[id]
@@ -893,12 +1108,11 @@ export class Engine {
     this._stopRoll(d)
     const pos=this._position(d), t=Math.max(d.t,c.currentTime)
     const start=clamp(d.quantize ? d.offset+Math.floor((pos-d.offset)/length)*length : pos,0,d.buffer.duration-length)
-    const source=c.createBufferSource(),out=gain(c)
-    source.buffer=d.buffer;source.playbackRate.value=d.rate
-    source.loop=true;source.loopStart=start;source.loopEnd=start+length
+    const point=clamp(pos,start,start+length-.00001)
+    const source=this._source(d,point,t,{start,end:start+length}),out=gain(c)
     wire(source,out,n.rollGain)
     source.onended=()=>{source.disconnect();out.disconnect()}
-    source.start(t,clamp(pos,start,start+length-.00001))
+    source.start(t,point)
     d.roll={source,out,length,start:t}
   }
   _updateEffect(d) {

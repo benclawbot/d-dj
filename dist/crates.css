@@ -1,0 +1,62 @@
+/* One additional control strip. Keep the transport and the list's own scroll area independent. */
+#crate.with-collections{
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto auto auto minmax(0,1fr);
+}
+#crate.with-collections #lib-note{grid-row:4}
+#crate.with-collections #rows{grid-row:5}
+.collection-tools{
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;
+  align-items:stretch;gap:4px;min-width:0;
+}
+.collection-tools :is(button,select),.collection-box :is(input:not([type=checkbox]),button,select){
+  background:linear-gradient(#424145,#333236);
+  border:1px solid #121114;border-radius:5px;
+  box-shadow:inset 0 1px #fff2,0 1px 2px #0004;
+  color:#f7f3ec;font-size:.79rem;line-height:1.15;
+  padding:0 clamp(4px,1.3vw,7px);min-height:34px;
+}
+.collection-tools select,.collection-box :is(input:not([type=checkbox]),select){
+  background:#101012;border-color:#585658;color:#fff7e7;
+  box-shadow:inset 0 1px 3px #0006;
+  white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
+}
+.collection-tools select{font-weight:650;color:#ffd4af;max-width:100%;width:100%}
+.collection-tools button[aria-pressed=true],.collection-box button.collection-primary{
+  background:var(--ddj-key-cream,#f6efe0);
+  color:#231e1a;box-shadow:inset 0 -2px #0002
+}
+.collection-tools button:active,.collection-box button:active{filter:brightness(.85)}
+.collection-box,.collection-checks{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);min-width:0}
+.collection-box h3{font-size:.98rem}
+.collection-box :is(input:not([type=checkbox]),button,select){
+  font-size:1rem;min-height:42px;padding:6px 9px
+}
+.collection-box button{min-width:40px;font-size:.89rem;overflow-wrap:anywhere}
+.collection-line{display:flex;gap:6px;align-items:stretch;min-width:0}
+.collection-line :is(.collection-name,input){flex:1 1 0;min-width:0}
+.collection-line .collection-name{text-align:left}
+.collection-line button:only-child{width:100%}
+.collection-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.collection-box label{display:grid;gap:5px;font-size:.91rem;font-weight:650;min-width:0}
+.collection-checks{gap:0}
+.collection-checks label{
+  display:flex;gap:10px;align-items:center;border-top:1px solid #fff2;
+  overflow-wrap:anywhere;min-height:40px;cursor:pointer
+}
+.collection-checks input{width:20px;height:20px;accent-color:#fa845e;flex-shrink:0}
+.collection-status{font-size:.89rem;color:#ffd4af;overflow-wrap:anywhere}
+.collection-status:empty,.collection-checks:empty{display:none}
+#sheet-body:has(.collection-box){grid-template-columns:minmax(0,1fr)}
+@media (max-height:660px){
+  .collection-tools :is(button,select){min-height:29px}
+}
+@media (max-width:360px),(min-width:1024px) and (max-width:1260px),(max-height:540px) and (max-width:670px){
+  .collection-tools{gap:3px}
+  .collection-tools :is(button,select){padding-inline:4px;font-size:.74rem}
+}
+@media (min-width:1024px) and (min-height:541px){
+  #crate.with-collections{grid-template-rows:auto auto auto auto auto minmax(0,1fr)}
+  #crate.with-collections #lib-note{grid-row:5}
+  #crate.with-collections #rows{grid-row:6}
+}

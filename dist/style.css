@@ -623,3 +623,15 @@ dialog::backdrop{background:#0d0d0ec9}
 .analysis progress::-webkit-progress-value{background:var(--track)}
 .analysis progress::-moz-progress-bar{background:var(--track)}
 .rail .primary:disabled{opacity:.5;filter:saturate(.52)}
+
+/* Track preparation lives behind Pads; performance controls stay unchanged. */
+.hot-bank .pad{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:2px;font-size:clamp(.62rem,2.35vw,.84rem)}
+.grid-unit .key-switch{font-size:clamp(.61rem,2.2vw,.76rem);white-space:nowrap}
+.saved-points{display:grid;gap:.5rem}
+.saved-point{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.4rem;align-items:center}
+.saved-point span{overflow-wrap:anywhere;min-width:0}
+.saved-point input,.prep-label{max-width:100%;min-width:0;width:100%;font:inherit;color:inherit;background:#fff9;border:1px solid #a9a091;border-radius:4px;padding:.35rem .45rem}
+.saved-points .hardware,.saved-actions .hardware{min-height:38px;padding:.3rem .5rem}
+.saved-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}
+.prep-meter{display:grid;grid-template-columns:1fr auto;gap:.35rem .75rem;align-items:center}
+.prep-meter progress{min-width:0;width:100%;accent-color:#ac4230}

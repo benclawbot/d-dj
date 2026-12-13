@@ -1,5 +1,7 @@
-import { Engine } from './engine.js?v=12'
-import { library } from './library.js?v=12'
+import { Engine } from './engine.js?v=13'
+import { library } from './library.js?v=13'
+import { prep as preparation } from './preparation.js?v=13'
+import { mountCrates } from './crates.js?v=13'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -32,7 +34,7 @@ const fxNames = {echo:'Echo',pingpong:'Ping pong',reverb:'Reverb',flanger:'Flang
 const beatOptions = [.0625,.125,.25,.5,.75,1,1.5,2,4,8]
 const glyph = (d, className='') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="${className}"><path d="${d}"/></svg>`
 const playSvg = glyph('M6 4L20 12L6 20Z','play-icon') + glyph('M6 4H10V20H6ZM14 4H18V20H14Z','pause-icon')
-let nextDeck = 'A'
+let nextDeck = 'A', launchBars=1, prep, crateUI, prepMonitor, warnedPrepStorage=false
 const knobs = new Map()
 let zoom = 1, toastTimer = 0, frame = 0, source = 'all', sortBy = 0, lastFXPanel = 'fx', lastTake = null
 
@@ -124,7 +126,7 @@ function build(id) {
     <div class="hot-bank">${Array.from({length:8},(_,i)=>`<button class="pad" data-hot="${i}" aria-label="Deck ${id} hot cue ${i+1}" title="Tap to save or recall; hold to clear">${i+1}</button>`).join('')}</div>
     <div class="unit-row loop-row">${action('half','½','Halve loop')}${action('loop','4 beats','Toggle loop')}${action('double','2×','Double loop')}</div>
     <div class="unit-row">${action('jumpback4','−4','Jump back four beats')}${action('jumpback','−1','Jump back one beat')}${action('jump','+1','Jump ahead one beat')}${action('jump4','+4','Jump ahead four beats')}</div>
-    <div class="unit-heading"><span class="tiny-label">Cue</span><output class="cue-readout">0:00</output></div>`)
+    <div class="unit-heading"><span class="tiny-label">Cue</span><output class="cue-readout">0:00</output>${action('saved','Saved','Saved cues and loops')}</div>`)
   const fx = append('#fx','unit fx-unit',`
     <div class="unit-heading">${letter}${action('fx','FX on','Toggle effect')}</div>
     <div class="fx-list">${Object.entries(fxNames).map(([key,name])=>`<button data-effect="${key}" aria-label="${name} on deck ${id}">${name}</button>`).join('')}</div>
@@ -135,13 +137,13 @@ function build(id) {
     <div class="tempo-control"><input type="range" step=".05" min="-16" max="16" value="0" aria-label="Deck ${id} tempo change in percent"></div>
     <div class="unit-row">${action('back','−','Nudge 15 milliseconds back')}<span>Nudge</span>${action('forward','+','Nudge 15 milliseconds forward')}</div>
     <div class="unit-row origin"><input type="number" step=".01" min="35" max="320" inputmode="decimal" aria-label="Deck ${id} grid BPM" placeholder="BPM">${action('tap','Tap BPM')}</div>
-    <div class="unit-row">${action('halfgrid','½ BPM','Halve beatgrid BPM')}${action('doublegrid','2× BPM','Double beatgrid BPM')}</div>
+    <div class="unit-row">${action('halfgrid','½ BPM','Halve beatgrid BPM')}${action('doublegrid','2× BPM','Double beatgrid BPM')}${action('keylock','Key lock','Key lock','key-switch')}</div>
     <div class="unit-row">${action('origin','Set beat 1','Set first beat here')}${action('quant','Snap','Quantize loops and cues')}</div>`)
   const d = decks[id] = {lane,rail,mix,pads,fx,grid,track:null,request:0,loading:null,loop:4,taps:[],kills:{}, wave:$('.wave',lane),mini:$('.mini',lane),
     title:$('.title',lane),artist:$('.track-artist',lane),elapsed:$('.elapsed',lane),remain:$('.remain',lane),bpm:$('.bpm span',lane),
     analysis:$('.analysis',lane),progress:$('progress',lane),stage:$('.analysis-stage',lane),pct:$('.analysis-percent',lane),
     hint:$('.grid-hint',lane),cue:$('.cue',rail),
-    bar:$('.bar',lane),pitch:$('.pitch',lane),play:$('.primary',rail),led:$('.level-track i',mix),volume:$('input',mix),
+    bar:$('.bar',lane),pitch:$('.pitch',lane),play:$('.primary',rail),queueCaption:$('.queue-caption',rail),led:$('.level-track i',mix),volume:$('input',mix),
     readout:$('.db-readout',mix),rate:$('[type=range]',grid),gridBpm:$('[type=number]',grid)}
   for(const knob of [...$$('.knob',mix), ...$$('.knob',fx)]) bindKnob(id,knob)
   for(const btn of $$('[data-action=kill]',mix)) btn.setAttribute('aria-label',`Kill ${btn.dataset.band} on deck ${id}`)
@@ -250,6 +252,7 @@ function bindPad(id,pad) {
       if(request!==decks[id].request||engine.state(id).hotcues[idx]==null)return
       removed=true
       engine.hotcue(id,idx,true)
+      saveCueChange(id,idx)
       updateControls(id);toast(`${id} · Hot cue ${idx+1} cleared`)
     },520)
   })
@@ -259,6 +262,7 @@ function bindPad(id,pad) {
     if(!ready(id))return
     const clear=ev.shiftKey
     engine.hotcue(id,idx,clear)
+    saveCueChange(id,idx)
     pad.classList.add('triggered');setTimeout(()=>pad.classList.remove('triggered'),135)
     updateControls(id)
   })
@@ -300,12 +304,13 @@ function action(id,cmd,btn) {
       if(mode==='grid'){
         const unresolved=s.gridReady?other(id):id
         showGrid(unresolved)
-        toast(`Set beat 1 on deck ${unresolved}, then press Play on ${id} to start on the next bar.`,5200)
-      } else if(mode==='armed')toast(`${id} · Queued for the next bar`,1800,id)
-      else if(mode==='loop')toast('Exit the off-bar loop, then press Play again.')
+        toast(`Set beat 1 on deck ${unresolved}, then press Play on ${id} to queue the transition.`,5200)
+      } else if(mode==='armed')toast(`${id} · Queued for ${launchBars===1?'the next bar':launchBars+'-bar phrase'}`,1800,id)
+      else if(mode==='loop')toast('Exit the loop or use a loop aligned with the selected launch timing.')
       else if(mode==='range')toast('The decks are too far apart in tempo to sync.')
-      else if(mode==='ending')toast('The playing track ends before its next bar.')
+      else if(mode==='ending')toast(launchBars===1?'The playing track ends too soon for the next bar.':'The playing track ends too soon for that phrase. Choose a shorter launch in Settings.')
       else if(mode==='wait')toast('Wait for the other deck to start.')
+      else if(mode==='short')toast('Not enough track after this cue. Move it earlier or choose a shorter launch in Settings.')
       break
     }
     case 'cue':engine.cue(id);break
@@ -318,7 +323,13 @@ function action(id,cmd,btn) {
       knobs.get($('[data-knob='+band+']',d.mix))(true)
       break
     }
-    case 'setcue':engine.setCue(id);toast(`${id} · Cue set at ${fmt(engine.state(id).cue)}`);break
+    case 'setcue':{
+      engine.setCue(id)
+      const cue=engine.state(id).cue
+      storePreparation(id,{cue})
+      toast(`${id} · Cue set at ${fmt(cue)}`)
+      break
+    }
     case 'quant':engine.quantize(id,!s.quantize);toast(`${id} · Snap ${s.quantize?'off':'on'}`);break
     case 'half':case 'double':
       d.loop=clamp(d.loop*(cmd==='half'?.5:2),.125,32)
@@ -344,6 +355,8 @@ function action(id,cmd,btn) {
       break
     }
     case 'speedreset':engine.setRate(id,1);break
+    case 'saved':showSaved(id);return
+    case 'keylock':return toggleKeyLock(id)
     case 'halfgrid':case 'doublegrid':fixGrid(id,s.bpm*(cmd==='halfgrid'?.5:2),s.offset);break
     case 'origin':fixGrid(id,s.bpm,s.position,true);toast(`${id} · Beat 1 set at the playhead`);break
   }
@@ -360,8 +373,18 @@ function updateControls(id) {
   $$('.pad',d.pads).forEach((pad,i)=>{
     const value=s.hotcues[i]
     press(pad,value!=null)
-    pad.setAttribute('aria-label',value==null?`Save hot cue ${i+1} on ${id}`:`Recall ${id} hot cue ${i+1} at ${fmt(value)}. Hold to clear.`)
+    const name=d.prepared?.names?.[i]
+    pad.setAttribute('aria-label',value==null?`Save hot cue ${i+1} on ${id}`:`Recall ${id} ${name || 'hot cue '+(i+1)} at ${fmt(value)}. Hold to clear.`)
+    put(pad,name||String(i+1))
+    pad.title=name||'Tap to save or recall; hold to clear'
   })
+  const kl=get(d.grid,'keylock')
+  if(kl){
+    press(kl,s.keyLock)
+    kl.disabled=!s.loaded || !!s.keyLockPending || s.keyLockSupported===false
+    kl.title=s.keyLockError||(s.keyLockSupported===false?'Key lock is unavailable on this browser.':'Keep original pitch when changing tempo')
+    put(kl,s.keyLockPending?'Starting…':'Key lock')
+  }
   const lp=get(d.pads,'loop')
   put(lp,beatSize(d.loop)+(d.loop===1?' beat':' beats'));press(lp,s.loop)
   get(d.pads,'half').disabled=d.loop<=.125;get(d.pads,'double').disabled=d.loop>=32
@@ -640,6 +663,8 @@ function render(id,s) {
     d.wasPlaying=d.wasArmed=d.dirty=false
     return false
   }
+  crateUI?.observe(id,s,d.track)
+  if(s.armed && d.queueCaption)put(d.queueCaption,launchBars===1?'NEXT BAR':`${launchBars}-BAR · ${Math.max(1,Math.ceil(s.launchIn||0))}s`)
   const tick=Math.floor(s.position*100)
   const changed=d.dirty || d.last!==tick || d.mode!==s.sync || d.wasPlaying!==s.playing || d.wasArmed!==s.armed || d.rateLast!==s.rate
   if(changed) {
@@ -649,7 +674,8 @@ function render(id,s) {
       d.play.setAttribute('aria-label',(s.armed?'Cancel queued launch on':running?'Pause':'Play')+' deck '+id)
       press(d.play,running)
       d.play.classList.toggle('queued',s.armed)
-      if(!d.play.disabled)d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':'Play solo, or launch on the next bar when the other deck is playing.')
+      const launchLabel=launchBars===1?'the next bar':launchBars+'-bar phrase'
+      if(!d.play.disabled)d.play.title=s.armed?`Queued for ${launchLabel}. Press to cancel.`:(running?'Pause deck':`Play solo, or launch on ${launchLabel} when the other deck is playing.`)
       d.mode=s.sync;d.wasPlaying=s.playing;d.wasArmed=s.armed;d.rateLast=s.rate
     }
     const beat=s.loaded && s.gridReady?Math.floor((s.position-s.offset)*s.bpm/60+.00001):-1
@@ -718,10 +744,142 @@ function openSheet(title,...children) {
 function openPrefs() {
   if(!$('#preferences').open)$('#preferences').showModal()
 }
+function storePreparation(id,patch) {
+  const d=decks[id],track=d.track
+  if(!track||!prep)return Promise.resolve(false)
+  d.prepared={...d.prepared,...patch}
+  return prep.save(track,patch).then(durable=>{
+    if(!durable && !warnedPrepStorage){
+      warnedPrepStorage=true;toast('Storage is unavailable. This change stays in this session only.',4200)
+    }
+    return durable
+  }).catch(error=>{report(error);return false})
+}
+function saveCueChange(id,idx) {
+  const d=decks[id],hotcues=engine.state(id).hotcues.slice()
+  const names=Array.from({length:8},(_,i)=>hotcues[i]!=null?d.prepared?.names?.[i]||'':'')
+  if(hotcues[idx]==null)names[idx]=''
+  return storePreparation(id,{hotcues,names})
+}
+async function toggleKeyLock(id) {
+  const s=engine.state(id)
+  if(!s.loaded || s.keyLockPending)return
+  unlock()
+  try {
+    const changing=engine.setKeyLock(id,!s.keyLock)
+    updateControls(id)
+    const on=await changing
+    toast(`${id} · Key lock ${on?'on':'off'}`)
+  } catch(error){report(error)}
+  finally{updateControls(id)}
+}
+function showSaved(id) {
+  const d=decks[id],s=engine.state(id),track=d.track
+  if(!track||!prep)return
+  const same=()=>d.track===track && !d.loading
+  const saved=d.prepared||{},points=create('div','','saved-points')
+  const title=`${id} · Saved cues & loops`
+  points.append(create('p',track.title))
+  const mkbtn=(label,fn)=>{
+    const el=create('button',label,'hardware');el.type='button';bind(el,'click',fn);return el
+  }
+  const field=(value,placeholder,label)=>{
+    const input=create('input')
+    input.type='text';input.value=value;input.placeholder=placeholder;input.maxLength=36
+    input.setAttribute('aria-label',label);return input
+  }
+  const paintAgain=()=>{updateControls(id);showSaved(id)}
+  const rename=(list,i,value)=>list.map((x,k)=>k===i?value:x)
+  points.append(create('h3','Hot cues'))
+  let count=0
+  for(let i=0;i<8;i++){
+    const point=s.hotcues[i];if(point==null)continue
+    count++
+    const line=create('div','','saved-point')
+    const label=field(saved.names?.[i]||'',`Cue ${i+1} · ${fmt(point)}`,`Name for cue ${i+1}`)
+    bind(label,'change',async()=>{
+      if(!same())return
+      await storePreparation(id,{hotcues:engine.state(id).hotcues.slice(),
+        names:rename(Array.from({length:8},(_,j)=>d.prepared?.names?.[j]||''),i,label.value.trim())})
+      updateControls(id)
+    })
+    line.append(label,mkbtn('Jump',()=>{if(same()){unlock();engine.hotcue(id,i);$('#sheet').close();updateControls(id)}}),
+      mkbtn('Clear',async()=>{if(same()){engine.hotcue(id,i,true);await saveCueChange(id,i);paintAgain()}}))
+    points.append(line)
+  }
+  if(!count)points.append(create('p','Tap a numbered pad to save a cue.'))
+  points.append(create('h3','Loops'))
+  const loops=saved.loops||[]
+  for(const [i,loop] of loops.entries()){
+    const line=create('div','','saved-point')
+    line.append(create('span',`${loop.name} · ${fmt(loop.start)}`),
+      mkbtn('Recall',()=>{if(same()&&engine.recallLoop(id,loop)){
+        d.loop=clamp(loop.beats,.125,32);$('#sheet').close();updateControls(id);updateControls(other(id))
+      }else toast('This loop no longer fits the track.')}),
+      mkbtn('Remove',async()=>{if(same()){await storePreparation(id,{loops:(d.prepared?.loops||[]).filter((_,j)=>j!==i)});paintAgain()}}))
+    points.append(line)
+  }
+  if(!loops.length)points.append(create('p','No saved loops yet.'))
+  if(s.loop && loops.length<16){
+    const line=create('div','','saved-point'),name=field('','Loop name','New loop name')
+    line.append(name,mkbtn('Save active loop',async()=>{
+      if(!same())return
+      const now=engine.state(id).loop
+      if(!now)return toast('Turn on a loop before saving it.')
+      const current=d.prepared?.loops||[]
+      const label=name.value.trim()||`Loop at ${fmt(now.start)}`
+      await storePreparation(id,{loops:[...current,{name:label,start:now.start,end:now.end,beats:now.beats}]})
+      paintAgain()
+    }))
+    points.append(line)
+  } else if(!s.loop) points.append(create('p','Turn on a loop in Pads, then open Saved to store it.'))
+  openSheet(title,points)
+}
+async function applyPrepSummaries() {
+  if(!prep)return
+  const tracks=library.list(),summaries=await prep.summaries(tracks)
+  for(const track of tracks){
+    const entry=summaries.get(track.id)
+    if(!entry){delete track.prepStatus;continue}
+    if(entry.bpm>0 && (!track.bpm || (track.source==='local' && !track.manualGrid)))track.bpm=entry.bpm
+    if(entry.key&&!track.key){track.key=entry.key;track.estimatedKey=true}
+    track.prepStatus=entry.gridReady?'Prepared':'Check beat 1'
+  }
+  scheduleRows()
+}
+async function analyzeCrate() {
+  if(!prep)return
+  if(prep.running){if(prepMonitor)openSheet('Analyze this list',...prepMonitor);return}
+  const tracks=visibleTracks()
+  if(!tracks.length){toast('There are no tracks in this view to analyze.');return}
+  const meter=create('div','','prep-meter'),status=create('span','Preparing…'),amount=create('span','0%'),progress=create('progress')
+  progress.max=tracks.length
+  progress.value=0
+  progress.setAttribute('aria-label','Crate analysis progress')
+  status.setAttribute('role','status')
+  meter.append(status,amount,progress)
+  const cancel=create('button','Cancel analysis','hardware')
+  bind(cancel,'click',()=>{prep.cancel();cancel.disabled=true;put(status,'Stopping…')})
+  prepMonitor=[create('p','Beat grids are saved on this device. You can close this window and keep mixing; loading another track stops this job and keeps finished results.'),meter,cancel]
+  openSheet('Analyze this list',...prepMonitor)
+  const result=await prep.analyze(tracks,{library,context:engine._context(),onProgress:e=>{
+    progress.value=Math.min(tracks.length,Math.max(progress.value,Math.max(0,e.index-1)+(e.progress||0)))
+    put(amount,`${Math.floor(100*progress.value/tracks.length)}%`)
+    put(status,`${e.index}/${e.total} · ${e.track?.title||'Preparing track'}`)
+  }})
+  cancel.disabled=true;prepMonitor=null
+  const summary=`${result.cancelled?'Stopped · ':''}${result.done+result.cached} prepared${result.review?' · '+result.review+' need beat 1':''}${result.failed?' · '+result.failed+' failed':''}${result.temporary?' · '+result.temporary+' session only':''}`
+  put(status,summary)
+  if(!result.cancelled){progress.value=tracks.length;put(amount,'100%')}
+  await applyPrepSummaries()
+  toast(summary,4200)
+}
+
 function trackInfo(track) {
   const content=[
     create('p',[track.artist,track.genre,track.duration && fmt(track.duration),track.bpm && number(track.bpm)+' BPM',track.key].filter(Boolean).join(' · '))
   ]
+  if(crateUI)content.push(crateUI.actions(track))
   if(track.source==='local') {
     content.push(create('p',track.temporary?'Available for this session only.':'This copy lives in your browser on this device.'))
     const remove=create('button','Remove from library','hardware')
@@ -730,6 +888,8 @@ function trackInfo(track) {
         remove.dataset.confirm='yes';remove.textContent='Confirm removal';return
       }
       if(await library.remove(track)){
+        crateUI?.forget(track.id)
+        prep?.remove(track).catch(report)
         $('#sheet').close()
         toast('Removed from this library. Your original file is untouched.')
       }
@@ -781,6 +941,7 @@ async function loadTrack(id,track,{startup=false}={}) {
     engine.pause(id)
   }
   if(!startup){unlock();nextDeck=other(id)}
+  if(prep?.running)prep.cancel()
   const request=++d.request
   if(d.loading)engine.cancelLoad(id)
   d.loading=track;d.lastProgress=-1
@@ -791,11 +952,18 @@ async function loadTrack(id,track,{startup=false}={}) {
   try {
     const input=await library.getSource(track)
     if(d.request!==request)return
-    await engine.load(id,input,track,{onProgress:event=>{
-      if(request===d.request && d.loading)showProgress(d,event)
-    }})
+    const trackSnapshot={...track}
+    const saved=prep ? await prep.get(trackSnapshot).catch(()=>null) : null
     if(d.request!==request)return
-    d.track=track
+    await engine.load(id,input,trackSnapshot,{prepared:saved?.analysis,
+      onAnalyzed:prep?analysis=>prep.save(trackSnapshot,{analysis}).catch(report):undefined,
+      onProgress:event=>{
+        if(request===d.request && d.loading)showProgress(d,event)
+      }
+    })
+    if(d.request!==request)return
+    d.track=track;d.prepared=saved?{cue:saved.cue,hotcues:saved.hotcues,names:saved.names,loops:saved.loops}:null
+    if(saved)engine.prepareDeck(id,saved)
     d.loop=4;d.taps=[];d.cache=null;d.tiles=null
     const state=engine.state(id)
     if(!state.manualGrid)library.update(track,state).catch(report)
@@ -803,9 +971,11 @@ async function loadTrack(id,track,{startup=false}={}) {
     else if(!startup)toast(`${id} · ${track.title}`)
     if(!startup && !desktop.matches && station.dataset.panel==='crate')
       choosePanel('mix')
+    return true
   } catch(error) {
     if(d.request!==request)return
     toast(`${id} · ${error?.message||'Could not load this track.'}`,4000)
+    return false
   } finally {
     if(d.request===request){
       d.loading=null
@@ -838,14 +1008,18 @@ let rowsFrame=0
 function scheduleRows() {
   if(!rowsFrame)rowsFrame=requestAnimationFrame(()=>{rowsFrame=0;drawRows()})
 }
-function drawRows() {
-  const area=$('#rows'),query=$('#search').value
+function visibleTracks() {
+  const query=$('#search').value
   const rows=library.list(query,source)
   if(sortBy===1)rows.sort((a,b)=>(a.bpm||999)-(b.bpm||999))
   if(sortBy===2)rows.sort((a,b)=>a.title.localeCompare(b.title))
+  return crateUI?.filter(rows)??rows
+}
+function drawRows() {
+  const area=$('#rows'),query=$('#search').value,rows=visibleTracks()
   const list=document.createDocumentFragment()
   for(const id of ids)loadRows[id].clear()
-  if(!rows.length)list.append(create('p',query?'No matches. Try a title or artist.':source==='local'?'Tap + MP3 to choose tracks from your device.':'No tracks here. Import your own MP3s.','blank'))
+  if(!rows.length)list.append(create('p',crateUI?.empty()||(query?'No matches. Try a title or artist.':source==='local'?'Tap + MP3 to choose tracks from your device.':'No tracks here. Import your own MP3s.'),'blank'))
   for(const t of rows){
     const row=create('article','','track-row'),info=create('button','','info')
     const cover=create('span','','cover')
@@ -863,12 +1037,12 @@ function drawRows() {
     }
     cover.setAttribute('aria-hidden','true')
     info.append(create('strong',t.title),create('span',t.artist,'byline'),create('small',[
-      t.bpm?number(t.bpm)+' BPM':'Analyze on load',t.key,t.duration?fmt(t.duration):'',t.temporary?'Session only':''
+      t.bpm?number(t.bpm)+' BPM':'Analyze on load',t.key?(t.estimatedKey?'≈':'')+t.key:'',t.duration?fmt(t.duration):'',t.temporary?'Session only':t.prepStatus||''
     ].filter(Boolean).join(' · ')))
     info.title=t.title+' · Load on idle deck'
     info.setAttribute('aria-label','Load '+t.title+' by '+t.artist+' on idle deck')
     const details=create('button','•••','track-details')
-    details.title=t.source==='local'?'Track details and removal':'Track details and credits'
+    details.title='Track details, queue and crates'
     details.setAttribute('aria-label',details.title+' for '+t.title)
     details.setAttribute('aria-haspopup','dialog')
     bind(details,'click',()=>trackInfo(t))
@@ -896,6 +1070,7 @@ async function importTracks(files) {
   note('Reading MP3s…')
   try {
     const {added,duplicates,temporary,errors}=await library.importFiles(files,(done,total)=>note(`Importing ${done}/${total}…`))
+    crateUI?.reset()
     setSource('local')
     const status=[added.length+' added',duplicates?duplicates+' already in library':'',temporary?temporary+' session only':''].filter(Boolean).join(' · ')
     note(library.error);toast(status)
@@ -973,7 +1148,7 @@ function setup() {
     }
     const id=target.closest('[data-deck]')?.dataset.deck
     if(target.dataset.panel){choosePanel(target.dataset.panel);return}
-    if(target.dataset.source){setSource(target.dataset.source);return}
+    if(target.dataset.source){crateUI?.reset();setSource(target.dataset.source);return}
     if(target.dataset.action&&id){action(id,target.dataset.action,target);return}
     if(target.dataset.effect&&id) {
       engine.setFX(id,{type:target.dataset.effect,enabled:true})
@@ -989,6 +1164,16 @@ function setup() {
   bind($('#settings'),'click',openPrefs);bind($('#meter'),'click',openPrefs)
   bind($('#credits'),'click',credits);bind($('#open-mix'),'click',takeDialog)
   bind($('#master'),'input',ev=>master(Number(ev.target.value)))
+  const selectedLaunch=$('#launch-bars'),autoGain=$('#auto-gain')
+  launchBars=Number(recall('launch-bars',1))
+  if(![1,8,16].includes(launchBars))launchBars=1
+  selectedLaunch.value=String(launchBars)
+  autoGain.checked=recall('auto-gain',false)===true
+  const applyLaunch=()=>{for(const id of ids){engine.setLaunchBars(id,launchBars);invalidate(decks[id])}}
+  const applyGain=()=>{for(const id of ids)engine.setAutoGain(id,autoGain.checked)}
+  applyLaunch();applyGain()
+  bind(selectedLaunch,'change',()=>{launchBars=+selectedLaunch.value;remember('launch-bars',launchBars);applyLaunch()})
+  bind(autoGain,'change',()=>{remember('auto-gain',autoGain.checked);applyGain()})
   bind($('#zoom'),'change',()=>{
     zoom=Number($('#zoom').value);remember('zoom',zoom);resize()
   })
@@ -999,6 +1184,7 @@ function setup() {
   bind($('#cross'),'dblclick',()=>cross(0))
   cross(0);master(80)
   bind($('#rec'),'click',()=>record(engine.recording))
+  engine.onKeyLockError=(id,message)=>{updateControls(id);toast(`${id} · ${message}`,5000)}
   engine.onRecordingEnd=handle(()=>record(true))
   bind(window,'beforeunload',ev=>{if(engine.recording){ev.preventDefault();ev.returnValue=''}})
   const full=$('#fullscreen')
@@ -1032,7 +1218,11 @@ function setup() {
 async function boot() {
   setup()
   await library.init()
+  prep=preparation
+  crateUI=mountCrates({root:$('#crate'),tracks:()=>library.list(),redraw:scheduleRows,toast,openSheet,analyze:analyzeCrate,
+    selectSource:which=>setSource(which)})
   drawRows()
+  applyPrepSummaries().catch(report)
   const web=library.list('','web')
   for(const id of ids){
     const track=web[ids.indexOf(id)]

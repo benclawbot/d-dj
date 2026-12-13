@@ -21,7 +21,11 @@
 - **Effects:** echo, ping-pong delay, reverb, flanger, phaser, gate, bit crush and roll, with beat division and wet/dry controls.
 - **Recording:** export the stereo master as MP3. Local music remains on the device, and the installable shell does not cache the web playlist’s audio for offline listening.
 
-Tempo changes also change pitch; this release does not have key lock. BPM, beat positions and downbeats are analyzed separately on load. Imported MP3s and repeated loops can have ambiguous downbeats; correct those in **Grid**. Play waits for analysis. When the other deck is playing, Play waits for a valid next-bar launch instead of falling back to unsynced playback.
+**Prepare a set:** Choose **Analyze** in Library before mixing. D-DJ prepares one track at a time and saves its analysis on this device; it still needs to decode the MP3 when you load it. Use **Saved** in Pads to name hot cues, save the active loop, or recall it later. Use the **All tracks** selector for personal crates, Up Next, and History. Queue entries are loaded manually and only leave Up Next when played. These lists stay on this device. Filter by BPM and musical key; an estimated key is labeled **≈**.
+
+**Shape transitions:** **Settings → Launch timing** offers Next bar (default), 8 bars, or 16 bars, measured from the confirmed beat grid. This is a beat-based phrase length, not automatic drop detection. Optional **Auto-gain** normalizes channel levels without moving the trim knobs. **Grid → Key lock** keeps pitch independent of tempo where AudioWorklet is available and is off when a new track loads.
+
+BPM, beat positions and downbeats are analyzed separately on load. Imported MP3s and repeated loops can have ambiguous downbeats; correct those in **Grid**. Play waits for analysis. When the other deck is playing, Play waits for a valid next-bar launch instead of falling back to unsynced playback.
 
 ## Local music and credits
 
