@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>D-DJ vinyl record</title>
+  <defs>
+    <linearGradient id="alloy" x2=".8" y2="1"><stop stop-color="#f6f0e2"/><stop offset="1" stop-color="#b7ac98"/></linearGradient>
+    <linearGradient id="vinyl" x2="1" y2=".8"><stop stop-color="#4b434d"/><stop offset=".35" stop-color="#211e25"/><stop offset=".63" stop-color="#100f15"/><stop offset="1" stop-color="#34303a"/></linearGradient>
+    <pattern id="brushed" width="1" height="6" patternUnits="userSpaceOnUse"><path d="M0 1h1" stroke="#564b45" stroke-opacity=".08"/><path d="M0 3h1" stroke="white" stroke-opacity=".15"/></pattern>
+    <linearGradient id="label" x2="1" y2="1"><stop stop-color="#ff9874"/><stop offset="1" stop-color="#ff5f41"/></linearGradient>
+  </defs>
+  <path fill="url(#alloy)" d="M0 0h512v512H0z"/><path fill="url(#brushed)" d="M0 0h512v512H0z"/>
+  <circle cx="256" cy="264" r="188" fill="#685646" opacity=".35"/>
+  <circle cx="256" cy="256" r="188" fill="url(#vinyl)" stroke="#262124" stroke-width="2"/>
+  <g fill="none" stroke="#b6a7ba" stroke-opacity=".29">
+    <circle cx="256" cy="256" r="178"/><circle cx="256" cy="256" r="171"/><circle cx="256" cy="256" r="163"/><circle cx="256" cy="256" r="154"/><circle cx="256" cy="256" r="145"/><circle cx="256" cy="256" r="135"/><circle cx="256" cy="256" r="125"/><circle cx="256" cy="256" r="112"/><circle cx="256" cy="256" r="101"/><circle cx="256" cy="256" r="91"/>
+  </g>
+  <path d="M100 223a160 160 0 0 1 112-121" fill="none" stroke="#f9e8ff" stroke-opacity=".45" stroke-width="6" stroke-linecap="round"/>
+  <path d="M330 401a163 163 0 0 0 69-71" fill="none" stroke="#f9e8ff" stroke-opacity=".28" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="76" fill="url(#label)" stroke="#f9aa92" stroke-width="2"/>
+  <path d="M180 256a76 76 0 1 0 152 0Z" fill="#b29bff"/>
+  <circle cx="256" cy="256" r="59" fill="none" stroke="#211a2a" stroke-opacity=".30" stroke-width="1.5"/>
+  <circle cx="256" cy="256" r="12" fill="#fcf1db" stroke="#30252c" stroke-width="2.5"/>
+</svg>
