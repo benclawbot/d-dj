@@ -1,7 +1,8 @@
-import { Engine } from './engine.js?v=14'
-import { library } from './library.js?v=14'
-import { prep as preparation } from './preparation.js?v=14'
-import { mountCrates } from './crates.js?v=14'
+import { Engine } from './engine.js?v=15'
+import { library } from './library.js?v=15'
+import { prep as preparation } from './preparation.js?v=15'
+import { mountCrates } from './crates.js?v=15'
+import { matchLead,trackMatch } from './track-match.js?v=15'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -722,6 +723,7 @@ function paint(now) {
   lastDraw=now
   // Snapshot both audio clocks before either canvas is rendered.
   const a=engine.state('A'),b=engine.state('B')
+  if(matchRows.length && (desktop.matches||station.dataset.panel==='crate'))refreshMatches(a,b)
   const runningA=render('A',a),runningB=render('B',b)
   const running=runningA || runningB
   const peak=Math.round(100*clamp(1+Math.log10(Math.max(.0001,engine.meter()))/2.5,0,1))
@@ -1077,6 +1079,45 @@ function note(text) {
 }
 // Loading never rebuilds the library or loses a keyboard user's focus.
 const loadRows={A:new Map(),B:new Map()}
+const matchRows=[]
+let matchDeck=null,matchSignature='',matchHeader=null,matchOrderPending=false
+function refreshMatches(a,b,force=false) {
+  const pick=matchLead(a,b,engine.x,matchDeck)
+  const live=pick==='A'?a:b, track=pick?decks[pick]?.track:null
+  const bpm=track?Math.round(live.effectiveBpm*10)/10:0
+  const name=track?.title||''
+  const active=[a.playing?decks.A.track?.id:'',b.playing?decks.B.track?.id:'']
+  const sig=[pick,track?.id,bpm,track?.key,+Boolean(track?.estimatedKey),...active].join('|')
+  if(!force&&sig===matchSignature)return
+  matchDeck=pick;matchSignature=sig
+  const basis=track?{id:track.id,bpm,key:track.key,estimatedKey:track.estimatedKey}:null
+  if(matchHeader){
+    matchHeader.hidden=!basis && sortBy!==1
+    put(matchHeader,basis?`${pick} · ${name} · ${bpm.toFixed(1)} BPM`:'Start a deck to see best matches')
+    matchHeader.title=basis?'Compared with the deck sent to master. Key depends on track tags and estimates.':''
+    matchHeader.setAttribute('aria-label',basis?`Matching against deck ${pick}: ${name}, ${bpm} BPM`:'Start a deck to see best matches')
+  }
+  for(const item of matchRows){
+    const m=active.includes(item.track.id)?null:trackMatch(basis,item.track)
+    item.score=m?.score||0
+    const tier=m?.tier||''
+    if(item.row.dataset.match!==tier)item.row.dataset.match=tier
+    item.tag.hidden=!tier
+    put(item.tag,tier?`${m.label} · ${m.delta}`:'')
+    item.info.setAttribute('aria-label',item.baseLabel+(tier?`. ${m.label}, ${m.delta} from playing deck.`:''))
+  }
+  const area=$('#rows')
+  if(sortBy!==1 || $('#sort').disabled)return
+  // Keep focused rows in place if the DJ adjusts tempo via keyboard or a slider.
+  if(area.contains(document.activeElement)){matchOrderPending=true;return}
+  matchOrderPending=false
+  const ranked=matchRows.slice().sort((x,y)=>y.score-x.score || x.order-y.order)
+  let at=matchHeader?.nextElementSibling
+  for(const item of ranked){
+    if(item.row===at)at=at.nextElementSibling
+    else area.insertBefore(item.row,at||null)
+  }
+}
 function updateLoadRows(id) {
   const d=decks[id]
   for(const [trackId,button] of loadRows[id]){
@@ -1094,14 +1135,17 @@ function scheduleRows() {
 function visibleTracks() {
   const query=$('#search').value
   const rows=library.list(query,source)
-  if(sortBy===1)rows.sort((a,b)=>(a.bpm||999)-(b.bpm||999))
-  if(sortBy===2)rows.sort((a,b)=>a.title.localeCompare(b.title))
+  if(sortBy===2)rows.sort((a,b)=>(a.bpm||999)-(b.bpm||999))
+  if(sortBy===3)rows.sort((a,b)=>a.title.localeCompare(b.title))
   return crateUI?.filter(rows)??rows
 }
 function drawRows() {
   const area=$('#rows'),query=$('#search').value,rows=visibleTracks()
   const list=document.createDocumentFragment()
   for(const id of ids)loadRows[id].clear()
+  matchRows.length=0
+  matchHeader=create('p','','match-context');matchHeader.hidden=true
+  list.append(matchHeader)
   if(!rows.length)list.append(create('p',crateUI?.empty()||(query?'No matches. Try a title or artist.':source==='local'?'Tap + MP3 to choose tracks from your device.':'No tracks here. Import your own MP3s.'),'blank'))
   for(const t of rows){
     const row=create('article','','track-row'),info=create('button','','info')
@@ -1123,7 +1167,11 @@ function drawRows() {
       t.bpm?number(t.bpm)+' BPM':'Analyze on load',t.key?(t.estimatedKey?'≈':'')+t.key:'',t.duration?fmt(t.duration):'',t.temporary?'Session only':t.prepStatus||''
     ].filter(Boolean).join(' · ')))
     info.title=t.title+' · Load on idle deck'
-    info.setAttribute('aria-label','Load '+t.title+' by '+t.artist+' on idle deck')
+    const baseLabel='Load '+t.title+' by '+t.artist+' on idle deck'
+    info.setAttribute('aria-label',baseLabel)
+    const tag=create('span','','match-tag');tag.hidden=true
+    info.append(tag)
+    matchRows.push({row,info,track:t,tag,baseLabel,score:0,order:matchRows.length})
     const details=create('button','•••','track-details')
     details.title='Track details, queue and crates'
     details.setAttribute('aria-label',details.title+' for '+t.title)
@@ -1145,6 +1193,7 @@ function drawRows() {
   }
   for(const id of ids)updateLoadRows(id)
   area.replaceChildren(list)
+  refreshMatches(engine.state('A'),engine.state('B'),true)
   if(library.error)note(library.error)
 }
 async function importTracks(files) {
@@ -1285,10 +1334,18 @@ function setup() {
   bind(document,'keydown',keyCommand)
   bind($('#search'),'input',()=>{drawRows();$('#rows').scrollTop=0})
   bind($('#sort'),'click',()=>{
-    sortBy=(sortBy+1)%3;put($('#sort'),['Sort','BPM','A–Z'][sortBy]);drawRows()
+    sortBy=(sortBy+1)%4
+    put($('#sort'),['Sort','Best match','BPM','A–Z'][sortBy])
+    $('#sort').setAttribute('aria-label',`Switch sort order. Current: ${['default','best match','BPM','A to Z'][sortBy]}`)
+    drawRows()
   })
   for(const b of [$('#import'),$('#import-small')])bind(b,'click',()=>$('#files').click())
   bind($('#files'),'change',ev=>importTracks([...ev.target.files]))
+  bind($('#rows'),'focusout',ev=>{
+    if(matchOrderPending && !$('#rows').contains(ev.relatedTarget)){
+      requestAnimationFrame(()=>refreshMatches(engine.state('A'),engine.state('B'),true))
+    }
+  })
   bind(window,'dragover',ev=>{if(ev.dataTransfer.types.includes('Files'))ev.preventDefault()})
   bind(window,'drop',ev=>{if(ev.dataTransfer.files.length){ev.preventDefault();return importTracks([...ev.dataTransfer.files])}})
   library.subscribe(scheduleRows)

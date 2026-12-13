@@ -1,7 +1,7 @@
 // D-DJ • device-local crate. Files never leave the browser. Metadata and audio
 // live in separate stores, so rendering a long list does not read its MP3s.
 const DB_NAME = 'd-dj-library';
-const MANIFEST = new URL('./playlist.json?v=14', import.meta.url);
+const MANIFEST = new URL('./playlist.json?v=15', import.meta.url);
 const clean = value => String(value ?? '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 256);
 const norm = s => clean(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const number = (n, low, high) => (n !== null && n !== '' && Number.isFinite(+n) && +n >= low && +n <= high ? +n : undefined);

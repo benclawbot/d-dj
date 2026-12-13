@@ -640,3 +640,16 @@ dialog::backdrop{background:#0d0d0ec9}
 .grid-tools output,.grid-tools button:first-of-type,.grid-tools button:last-of-type{grid-column:1/-1}
 .grid-tools output{font:700 .84rem var(--mono);min-width:0;color:var(--a)}
 .grid-tools button{min-width:0;width:100%}
+
+/* Next-track shortlist: signal colors with explicit text, no color-only cues. */
+.match-context{position:sticky;z-index:2;top:0;background:#232226;color:#f4eee4;
+  border-bottom:1px solid #ffffff24;margin:0;padding:.31rem .4rem;min-width:0;
+  font:600 .74rem var(--mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.track-row[data-match=best]{--match-ink:#a8f0d8;--match-wash:#276c601f}
+.track-row[data-match=close]{--match-ink:#b4d5ff;--match-wash:#4164a524}
+.track-row[data-match=tempo]{--match-ink:#f3ce95;--match-wash:#9761241e}
+.track-row:is([data-match=best],[data-match=close],[data-match=tempo]){
+  box-shadow:inset 3px 0 var(--match-ink);background:var(--match-wash);padding-inline-start:7px}
+.track-row .match-tag{max-width:100%;justify-self:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:.07rem .28rem;border-radius:3px;color:var(--match-ink);font:600 .69rem var(--mono);
+  background:#111217;line-height:1.2}

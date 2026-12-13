@@ -1,6 +1,6 @@
 // One worker per deck load. The host only sends another PCM chunk after we
 // return the previous buffers, bounding memory even on a slow phone.
-import { createScanner } from './engine.js?v=14'
+import { createScanner } from './engine.js?v=15'
 
 let scanner, hints
 const progress = (stage, value) => self.postMessage({type:'progress', stage, value})

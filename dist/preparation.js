@@ -1,6 +1,6 @@
 // D-DJ crate preparation. Analysis data can be discarded; musicians' edits cannot.
 // Neither the public playlist nor the local MP3 store is modified here.
-import { analyzeTrack, download, matchesCatalogAudio } from './engine.js?v=14'
+import { analyzeTrack, download, matchesCatalogAudio } from './engine.js?v=15'
 
 const REVISION = 14 // bump when the scanner, the gain model or the key estimator changes
 const MB = 1024 * 1024

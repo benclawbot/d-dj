@@ -1,8 +1,8 @@
 // D-DJ audio engine. Transport and effects run on the audio clock, never a UI timer.
 // Distances on the waveform are source seconds. BPM is always the native grid BPM.
-import { analyzeDownbeat } from './downbeat.js?v=14'
-import { createBeatTiming } from './beat-timing.js?v=14'
-import { mapBarOrigin } from './bar-mapping.js?v=14'
+import { analyzeDownbeat } from './downbeat.js?v=15'
+import { createBeatTiming } from './beat-timing.js?v=15'
+import { mapBarOrigin } from './bar-mapping.js?v=15'
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const mod = (n, m) => ((n % m) + m) % m
@@ -281,7 +281,7 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
 // A chunk is at most 1024 5ms frames (~1.73 MiB stereo at 44.1 kHz).
 function scanInWorker(audio, meta, signal, progress) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./analysis-worker.js?v=14',import.meta.url), {type:'module'})
+    const worker = new Worker(new URL('./analysis-worker.js?v=15',import.meta.url), {type:'module'})
     const {sampleRate, length, numberOfChannels} = audio
     const {bpm, offset, manualGrid, gridStatus, confidence} = meta
     const hints = {bpm, offset, manualGrid, gridStatus, confidence}
