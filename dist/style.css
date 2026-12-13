@@ -588,3 +588,7 @@ dialog::backdrop{background:#0d0d0ec9}
 .eq-kill[aria-pressed=true]{background:linear-gradient(#442327,#2c181b);border-color:#2d1116}
 .eq-kill[aria-pressed=true] i{background:#ff3f4f;box-shadow:0 0 6px 2px #ff243b95,inset 0 1px #ffb3b8}
 .eq-kill:active{transform:translateY(1px)}
+
+/* One transport action starts, syncs, pauses, or cancels a queued entry. */
+.rail{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
+#station .rail .primary.queued{outline:2px dashed #19161a;outline-offset:-6px}

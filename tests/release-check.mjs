@@ -102,7 +102,7 @@ for (const path of files) {
 // missing engine integration. These checks are deliberately static; interaction
 // tests and the audio tests exercise semantics independently.
 const controller = read('app.js');
-for (const call of ['library.importFiles','library.getSource','engine.load','engine.match',
+for (const call of ['library.importFiles','library.getSource','engine.load','engine.toggleAutoPlay',
   'engine.crossfade','engine.record','engine.stopRecording','engine.setFX']) {
   check(controller.includes(call + '('), 'Missing UI integration: ' + call);
 }

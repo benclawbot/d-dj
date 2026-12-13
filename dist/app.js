@@ -91,8 +91,7 @@ function build(id) {
     <canvas class="mini" role="slider" tabindex="0" aria-label="Deck ${id} overview, tap to seek" aria-valuemin="0"></canvas>`)
   const rail = append('#transport','rail',`
     <button class="cue" data-action="cue" aria-label="Cue deck ${id}">CUE</button>
-    <button class="primary" data-action="play" aria-label="Play deck ${id}">${playSvg}</button>
-    <button class="match" data-action="match" title="Match BPM and beat to the other deck" aria-label="Match deck ${id}"><span>MATCH</span></button>`)
+    <button class="primary" data-action="play" aria-label="Play deck ${id}">${playSvg}</button>`)
   const mix = append('#mix','channel',`
     ${rotary('trim','Trim')}${rotary('high','High')}${rotary('mid','Mid')}${rotary('low','Low')}${rotary('filter','Filter')}
     <div class="mute">${action('mute','MUTE','Mute')}</div>
@@ -121,7 +120,7 @@ function build(id) {
     <div class="unit-row">${action('origin','Set beat 1','Set first beat here')}${action('quant','Snap','Quantize loops and cues')}</div>`)
   const d = decks[id] = {lane,rail,mix,pads,fx,grid,track:null,request:0,loading:null,loop:4,taps:[],kills:{}, wave:$('.wave',lane),mini:$('.mini',lane),
     title:$('.title',lane),artist:$('.track-artist',lane),elapsed:$('.elapsed',lane),remain:$('.remain',lane),bpm:$('.bpm span',lane),
-    bar:$('.bar',lane),pitch:$('.pitch',lane),play:$('.primary',rail),match:$('.match',rail),led:$('.level-track i',mix),volume:$('input',mix),
+    bar:$('.bar',lane),pitch:$('.pitch',lane),play:$('.primary',rail),led:$('.level-track i',mix),volume:$('input',mix),
     readout:$('.db-readout',mix),rate:$('[type=range]',grid),gridBpm:$('[type=number]',grid)}
   for(const knob of [...$$('.knob',mix), ...$$('.knob',fx)]) bindKnob(id,knob)
   for(const btn of $$('[data-action=kill]',mix)) btn.setAttribute('aria-label',`Kill ${btn.dataset.band} on deck ${id}`)
@@ -252,17 +251,14 @@ function action(id,cmd,btn) {
   const d=decks[id],s=engine.state(id)
   if(cmd==='browse'){openLibrary(id);return}
   if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id))return
-  if(cmd==='play' || cmd==='match')unlock()
+  if(cmd==='play')unlock()
   switch(cmd){
-    case 'play':engine.toggle(id);break
-    case 'cue':engine.cue(id);break
-    case 'match':{
-      if(s.sync==='locked'||s.sync==='armed'){engine.unsync(id);toast(`${id} · Match off`);break}
-      const status=engine.match(id)
-      const message=status==='armed'?'Starts on the next bar':status==='locked'?'Tempo and beat matched':
-        engine.state(other(id)).playing?'Tempo only · Check the beatgrid':'Tempo matched · Play the other deck for bar sync'
-      toast(`${id} · ${message}`);break
+    case 'play':{
+      const mode=engine.toggleAutoPlay(id)
+      if(mode==='tempo')toast(`${id} · Tempo matched. Set Beat 1 in Grid for beat alignment.`)
+      break
     }
+    case 'cue':engine.cue(id);break
     case 'mute':engine.set(id,'mute',!s.params.mute);break
     case 'kill':{
       const band=btn.dataset.band
@@ -500,12 +496,10 @@ function render(id) {
     if(d.mode!==s.sync || d.wasPlaying!==s.playing || d.wasArmed!==s.armed || d.rateLast!==s.rate) {
       const running=s.playing||s.armed
       d.play.classList.toggle('playing',running)
-      d.play.setAttribute('aria-label',(running?'Pause':'Play')+' deck '+id)
+      d.play.setAttribute('aria-label',(s.armed?'Cancel queued launch on':running?'Pause':'Play')+' deck '+id)
       press(d.play,running)
-      d.match.classList.toggle('armed',s.sync==='armed')
-      press(d.match,s.sync!=='off')
-      put($('span',d.match),{off:'MATCH',locked:'LOCKED',tempo:'TEMPO',armed:'ARMED'}[s.sync]||'MATCH')
-      d.match.setAttribute('aria-label',`Match deck ${id}, ${s.sync}`)
+      d.play.classList.toggle('queued',s.armed)
+      d.play.title=s.armed?'Queued for the next beat. Press to cancel.':(running?'Pause deck':'Play deck; sync automatically if the other deck is running.')
       d.mode=s.sync;d.wasPlaying=s.playing;d.wasArmed=s.armed;d.rateLast=s.rate
     }
     const beat=s.loaded?Math.max(0,Math.floor((s.position-s.offset)*s.bpm/60+.00001)):0
@@ -576,7 +570,7 @@ function trackInfo(track) {
     content.push(remove)
   } else {
     if(track.credit)content.push(create('p',track.credit))
-    if(track.gridStatus==='tempo-only')content.push(create('p','Tempo match only: the kick pattern did not yield a reliable grid. In Grid, set Beat 1 manually to enable beat lock.'))
+    if(track.gridStatus==='tempo-only')content.push(create('p','Play matches tempo only on this track until you set Beat 1 in Grid.'))
     if(track.sourceUrl)content.push(link('Artist & source',track.sourceUrl))
     if(track.licenseUrl)content.push(link(track.license||'License',track.licenseUrl))
     if(track.downloadUrl)content.push(link('Original recording',track.downloadUrl))
@@ -604,7 +598,7 @@ function titleFor(id) {
   d.dirty=true
 }
 // Read transport state at the tap, not when the list was last rendered.
-// Automatic loads never interrupt a live channel or a queued bar launch.
+// Automatic loads never interrupt a live channel or a queued beat launch.
 function loadIdle(track) {
   const states=[nextDeck,other(nextDeck)].map(id=>({id,...engine.state(id)}))
   const idle=states.filter(s=>!s.playing&&!s.armed&&!s.loading&&!decks[s.id].loading)
@@ -819,7 +813,7 @@ function setup() {
       ev.target.matches('input,textarea,select,[contenteditable],[role=slider]'))return
     const key=ev.key.toLowerCase()
     if(key==='c')cross(0)
-    const pair={a:['A','play'],s:['A','cue'],d:['A','match'],l:['B','play'],k:['B','cue'],j:['B','match']}[key]
+    const pair={a:['A','play'],s:['A','cue'],l:['B','play'],k:['B','cue']}[key]
     if(pair)action(...pair)
   })
   bind($('#search'),'input',()=>{drawRows();$('#rows').scrollTop=0})

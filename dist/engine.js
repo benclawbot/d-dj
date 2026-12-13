@@ -411,6 +411,17 @@ export class Engine {
     this._unlinkFollower(d)
   }
   toggle(id) { this.decks[id].playing ? this.pause(id) : this.play(id) }
+  toggleAutoPlay(id) {
+    const d=this.decks[id],lead=this.decks[other(id)]
+    if(!d.buffer) return 'off'
+    if(d.playing){this.pause(id);return 'off'}
+    if(!lead.buffer || !lead.playing || lead.t>this.ctx.currentTime){this.play(id);return 'off'}
+    const ratio=lead.bpm*lead.rate/d.bpm
+    if(!Number.isFinite(ratio) || ratio<.25 || ratio>4){this.play(id);return 'off'}
+    const mode=this.match(id,{quantum:1})
+    if(mode==='tempo')this.play(id)
+    return mode
+  }
   _snap(d, t, step=1) {
     const size = step * 60/d.bpm
     return clamp(d.quantize ? d.offset+Math.round((t-d.offset)/size)*size : t,0,d.buffer.duration)
@@ -463,7 +474,7 @@ export class Engine {
     // Already-playing decks keep their shared phase while both rates change.
     if (f.sync==='locked') {
       const ratio=d.bpm*d.rate/f.bpm
-      if (f.t>this.ctx.currentTime) this.match(f.id)
+      if (f.t>this.ctx.currentTime) this.match(f.id,{quantum:f.launchQuantum||4})
       else if (ratio>=.25 && ratio<=4) this._speed(f,ratio,now)
       else f.sync='off'
     }
@@ -473,7 +484,8 @@ export class Engine {
     if(d.playing && d.t>this.ctx.currentTime) this.pause(id)
     d.sync='off'
   }
-  match(id) {
+  match(id,{quantum=4}={}) {
+    quantum=quantum===1?1:4
     const d=this.decks[id],lead=this.decks[other(id)],c=this.ctx
     if(!d.buffer || !lead.buffer) throw new Error('Load both decks to match.')
     const now=c.currentTime, ratio=lead.bpm*lead.rate/d.bpm
@@ -482,34 +494,36 @@ export class Engine {
     if (lead.sync!=='off') lead.sync='off'
     const pos=this._position(d,now)
     this._speed(d,ratio,now)
-    const irregular = x => x.loop && (x.loop.beats % 4 !== 0 ||
-      Math.abs((x.loop.start-x.offset)*x.bpm/240-Math.round((x.loop.start-x.offset)*x.bpm/240)) > .001)
+    const irregular = x => x.loop && (x.loop.beats % quantum !== 0 ||
+      Math.abs((x.loop.start-x.offset)*x.bpm/(60*quantum)-Math.round((x.loop.start-x.offset)*x.bpm/(60*quantum))) > .001)
     if (!lead.playing || d.confidence<.13 || lead.confidence<.13 || irregular(d) || irregular(lead)) {
       if (d.playing && d.t>now) this.pause(id)
       d.sync='tempo'
       return 'tempo'
     }
     const beat=60/d.bpm, masterBeat=60/lead.bpm
-    const phase=mod((this._position(lead,now)-lead.offset) / masterBeat,4)
+    const phase=mod((this._position(lead,now)-lead.offset) / masterBeat,quantum)
     const own=(pos-d.offset)/beat
     if (!d.playing || d.t>now) {
       const outBeat=masterBeat/lead.rate
-      const wait=(4-phase)*outBeat
-      const delay=wait<.04 ? wait+4*outBeat : wait
-      // Nearest source downbeat, on the next master bar. A paused deck is armed:
-      // its audio is already scheduled even if mobile UI rendering is throttled.
-      let start=d.offset+Math.max(0,Math.round(own/4))*4*beat
+      const wait=(quantum-phase)*outBeat
+      const delay=wait<.025 ? wait+quantum*outBeat : wait
+      // Snap the source cue to the requested beat/bar. Schedule on AudioContext
+      // time so background UI delays cannot move the launch.
+      const span=quantum*beat
+      const first=Math.ceil(-d.offset/span)
+      let start=d.offset+Math.max(first,Math.round(own/quantum))*span
       if(d.loop) start=d.loop.start
-      if(start>=d.buffer.duration) start=Math.max(0,d.offset)
+      if(start>=d.buffer.duration) start=d.offset+first*span
       this._start(d,start,now+delay)
     } else {
-      let target=d.offset + (Math.round((own-phase)/4)*4+phase)*beat
-      if(target<0) target+=4*beat
-      if(target>=d.buffer.duration) target=Math.max(0,target-4*beat)
+      let target=d.offset + (Math.round((own-phase)/quantum)*quantum+phase)*beat
+      if(target<0) target+=quantum*beat
+      if(target>=d.buffer.duration) target=Math.max(0,target-quantum*beat)
       if(d.loop) target=d.loop.start+mod(target-d.loop.start,d.loop.end-d.loop.start)
       this._start(d,target,now)
     }
-    d.sync='locked'
+    d.sync='locked';d.launchQuantum=quantum
     return this.state(id).sync
   }
   jump(id,beats) {
@@ -534,11 +548,13 @@ export class Engine {
       start=clamp(start,0,d.buffer.duration-width)
       if(pos<start || pos>=start+width) p=start+mod(pos-start,width)
       d.loop={start,end:start+width,beats}
-      const bar=(p-pos)/(beat*4)
-      if (beats%4!==0 || Math.abs(bar-Math.round(bar))>.001) {
-        const follower=this.decks[other(id)]
-        if (d.sync==='locked') d.sync='tempo'
-        if (follower.sync==='locked') follower.sync='tempo'
+      const startBeat=(start-d.offset)/beat
+      for (const x of [d,this.decks[other(id)]]) {
+        if (x.sync!=='locked') continue
+        const quantum=x.launchQuantum||4
+        const shift=(p-pos)/(beat*quantum)
+        if (beats%quantum!==0 || Math.abs(shift-Math.round(shift))>.001 ||
+            Math.abs(startBeat-Math.round(startBeat))>.001) x.sync='tempo'
       }
     }
     if(d.playing) this._start(d,p,armed ? d.t : this.ctx.currentTime)
