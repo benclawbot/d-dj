@@ -16,7 +16,7 @@
 
 - **Phase bridge:** two audio-derived waveforms, shared playhead, numbered bars, cue markers, and a seekable overview.
 - **Deck controls:** play, cue, eight hot cues, beat jump, quantized loops, manual tempo and downbeat correction. Match can arm the incoming track for the next bar.
-- **Mixer:** trim, three-band kills, bipolar filter, channel and master levels, equal-power crossfader, and split-mono cue monitoring for a stereo splitter.
+- **Mixer:** trim, dedicated High, Mid and Low KILL buttons with red indicators, bipolar filter, channel and master levels, equal-power crossfader, and split-mono cue monitoring for a stereo splitter.
 - **Effects:** echo, ping-pong delay, reverb, flanger, phaser, gate, bit crush and roll, with beat division and wet/dry controls.
 - **Recording:** export the stereo master as MP3. Local music remains on the device, and the installable shell does not cache the web playlist’s audio for offline listening.
 

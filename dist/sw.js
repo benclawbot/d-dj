@@ -1,7 +1,7 @@
 // Cache the instrument only, never user-selected audio or arbitrary requests.
 // Use a new version when changing the app shell; existing mixing sessions keep
 // their current worker until the last tab closes.
-const CACHE = 'd-dj-shell-v2';
+const CACHE = 'd-dj-shell-v3';
 const ROOT = new URL('./',self.location.href);
 const ASSETS = [
   'index.html', 'style.css', 'app.js', 'engine.js', 'library.js',

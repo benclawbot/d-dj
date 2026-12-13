@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png?v=2">
   <link rel="apple-touch-icon" href="./icon-192.png?v=2">
-  <link rel="stylesheet" href="./style.css?v=2">
+  <link rel="stylesheet" href="./style.css?v=3">
 </head>
 <body>
 <main id="station" data-panel="mix">
@@ -86,7 +86,7 @@
     <div id="latest-mix" hidden><button class="ivory hardware" id="open-mix">Last recording</button></div>
     <details open><summary>Quick start</summary>
       <p>Press Play on A. Tap Match on B to match the tempo and launch on the next bar. Move the crossfader to blend. Tap a track name to open the library, then tap A or B to load.</p>
-      <p>Drag a large waveform to scrub, or tap its thin overview to jump. Drag knobs up or down. Double-tap a knob to reset it. Tap a High, Mid or Low label to cut or restore that band.</p>
+      <p>Drag a large waveform to scrub, or tap its thin overview to jump. Drag knobs up or down. Double-tap a knob to reset it. Tap KILL under High, Mid or Low to silence that band. A red light shows it’s cut. Tap again to restore the knob’s setting.</p>
       <p>Set a cue in Pads, then use Cue to return and pause. Tap a numbered pad to save or recall its position. Hold it to erase. Grid lets you fix estimated BPM and downbeats. Tempo changes also change pitch.</p>
       <p>MP3 imports stay in this browser. Keep your original files: clearing site data or running out of storage can remove local copies. Tap a track's title in Library for credits or to remove an import.</p>
       <p class="keys">Keyboard: A / L play or pause, S / K cue, D / J match. Press C to center the crossfader.</p>
@@ -100,6 +100,6 @@
 </dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>D-DJ requires JavaScript and Web Audio.</noscript>
-<script type="module" src="./app.js?v=2"></script>
+<script type="module" src="./app.js?v=3"></script>
 </body>
 </html>

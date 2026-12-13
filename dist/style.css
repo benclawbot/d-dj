@@ -573,3 +573,16 @@ dialog::backdrop{background:#0d0d0ec9}
 @media(prefers-reduced-motion:no-preference){
   #pages button,.fx-list button,#sources button,.compact-import{transition:transform 65ms ease-out,filter .12s}
 }
+
+/* Dedicated EQ kill switches. The red LED and pressed state persist while the band is muted. */
+#mix .channel{grid-template-rows:repeat(3,minmax(69px,1fr));overflow-y:auto;scrollbar-width:thin}
+#mix .eq-band{gap:1px}
+#mix .eq-band .knob{width:clamp(28px,min(29cqw,calc(32cqh - 39px)),73px);max-height:none}
+#mix .eq-band .knob-tag{height:13px;min-height:13px;font-size:clamp(.65rem,2.7vw,.76rem)}
+.eq-kill{display:flex;align-items:center;justify-content:center;gap:4px;width:min(100% - 4px,66px);height:25px;min-height:25px;
+  flex-shrink:0;border:1px solid #141218;border-radius:4px;background:linear-gradient(#38363b,#201d23);color:#fff5ed;
+  box-shadow:inset 0 1px #ffffff32,0 1px 0 #8b8276;font:850 .68rem/1 DM,Arial,sans-serif;letter-spacing:.08em}
+.eq-kill i{height:7px;width:7px;flex:none;border-radius:50%;background:#554047;box-shadow:inset 0 1px 2px #1e0d14}
+.eq-kill[aria-pressed=true]{background:linear-gradient(#442327,#2c181b);border-color:#2d1116}
+.eq-kill[aria-pressed=true] i{background:#ff3f4f;box-shadow:0 0 6px 2px #ff243b95,inset 0 1px #ffb3b8}
+.eq-kill:active{transform:translateY(1px)}

@@ -63,9 +63,10 @@ function openLibrary() {
 function rotary(key, name, isFx = false) {
   const kill = ['high','mid','low'].includes(key)
   const area = isFx ? '' : 'style="grid-area:' + key + '"'
-  return `<div class="knob-box" ${area}>
+  return `<div class="knob-box${kill?' eq-band':''}" ${area}>
     <div class="knob" ${isFx?'data-fx':'data-knob'}="${key}" tabindex="0" role="slider" aria-orientation="vertical"><i class="knob-cap"></i></div>
-    ${kill ? `<button class="knob-tag" data-action="kill" data-band="${key}">${name}</button>` : `<span class="knob-tag">${name}</span>`}
+    <span class="knob-tag">${name}</span>
+    ${kill ? `<button type="button" class="eq-kill" data-action="kill" data-band="${key}" aria-pressed="false"><i aria-hidden="true"></i>KILL</button>` : ''}
   </div>`
 }
 function build(id) {
@@ -122,7 +123,7 @@ function build(id) {
     bar:$('.bar',lane),pitch:$('.pitch',lane),play:$('.primary',rail),match:$('.match',rail),led:$('.level-track i',mix),volume:$('input',mix),
     readout:$('.db-readout',mix),rate:$('[type=range]',grid),gridBpm:$('[type=number]',grid)}
   for(const knob of [...$$('.knob',mix), ...$$('.knob',fx)]) bindKnob(id,knob)
-  for(const btn of $$('[data-action=kill]',mix)) btn.setAttribute('aria-label',`Cut or restore ${btn.dataset.band} on deck ${id}`)
+  for(const btn of $$('[data-action=kill]',mix)) btn.setAttribute('aria-label',`Kill ${btn.dataset.band} on deck ${id}`)
   for(const pad of $$('.pad',pads)) bindPad(id,pad)
   bind(d.volume,'input',()=>{
     const v=+d.volume.value/100
@@ -141,9 +142,12 @@ function build(id) {
 
 function bindKnob(id, knob) {
   const isFx = knob.hasAttribute('data-fx'), key = knob.dataset.fx || knob.dataset.knob
-  const [lo, hi, reset] = {filter:[-1,1,0],trim:[-24,12,0],wet:[0,1,.35],feedback:[0,.9,.42]}[key] || [-60,12,0]
+  const [lo, hi, reset] = {filter:[-1,1,0],trim:[-24,12,0],wet:[0,1,.35],feedback:[0,.9,.42]}[key] || [-59,12,0]
   const label = $('.knob-tag',knob.parentElement), baseLabel = label.textContent
-  const get = () => engine.state(id)[isFx ? 'fx':'params'][key]
+  const killButton = $('[data-action=kill]',knob.parentElement)
+  const saved = decks[id].kills
+  const killed = () => !!killButton && Object.hasOwn(saved,key)
+  const get = () => killed() ? saved[key] : engine.state(id)[isFx ? 'fx':'params'][key]
   const unit = n => key==='filter' ? n===0?'Center':(n>0?'HP ':'LP ')+Math.round(Math.abs(n)*100)+'%' : isFx?Math.round(n*100)+'%':n===-60?'Kill':sign(n)+' dB'
   const toDial = n => lo<0 ? n<=0 ? .5*(1-n/lo):.5+.5*n/hi : n/hi
   const fromDial = n => lo<0 ? n<=.5 ? lo*(1-2*n) : hi*(2*n-1) : n*hi
@@ -156,8 +160,8 @@ function bindKnob(id, knob) {
     knob.setAttribute('aria-valuenow',n.toFixed(2))
     knob.setAttribute('aria-valuetext',unit(n))
     knob.title = `${baseLabel} · ${unit(n)} · drag to adjust, double tap to reset`
-    if(label.tagName==='BUTTON')press(label,n===-60)
-    if(show) {
+    if(killButton){press(killButton,killed());knob.setAttribute('aria-valuetext',unit(n)+(killed()?' · band killed':''))}
+    if(show && !killButton) {
       label.textContent=unit(n).replace(' dB','')
       clearTimeout(timer);timer=setTimeout(()=>{label.textContent=baseLabel},800)
     }
@@ -165,6 +169,7 @@ function bindKnob(id, knob) {
   function set(value) {
     const n=+clamp(value,lo,hi).toFixed(3)
     if(isFx) engine.setFX(id,{[key]:n})
+    else if(killed()) saved[key]=n
     else engine.set(id,key,n)
     paint(true)
   }
@@ -264,8 +269,9 @@ function action(id,cmd,btn) {
     }
     case 'kill':{
       const band=btn.dataset.band
-      if(s.params[band]===-60)engine.set(id,band,d.kills[band]??0)
-      else {d.kills[band]=s.params[band];engine.set(id,band,-60)}
+      if(Object.hasOwn(d.kills,band)){
+        engine.set(id,band,d.kills[band]);delete d.kills[band]
+      } else {d.kills[band]=s.params[band];engine.set(id,band,-60)}
       knobs.get($('[data-knob='+band+']',d.mix))(true)
       break
     }
