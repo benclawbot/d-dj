@@ -1,18 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 <defs>
   <linearGradient id="body" x1="0" y1="0" x2=".75" y2="1">
-    <stop stop-color="#244cbe"/><stop offset="1" stop-color="#092373"/>
+    <stop stop-color="#f2ede1"/><stop offset="1" stop-color="#b8b0a1"/>
   </linearGradient>
   <linearGradient id="plate" x1="0" y1="0" x2=".15" y2="1">
-    <stop stop-color="#101f40"/><stop offset="1" stop-color="#070e21"/>
+    <stop stop-color="#27242c"/><stop offset="1" stop-color="#101115"/>
   </linearGradient>
 </defs>
 <rect width="512" height="512" fill="url(#body)"/>
-<rect x="48" y="96" width="416" height="327" rx="43" fill="#071f63"/>
-<rect x="48" y="86" width="416" height="327" rx="43" fill="url(#plate)" stroke="#5076de" stroke-width="5"/>
+<rect x="48" y="96" width="416" height="327" rx="43" fill="#9a9281"/>
+<rect x="48" y="86" width="416" height="327" rx="43" fill="url(#plate)" stroke="#655f58" stroke-width="5"/>
 <g stroke-linecap="round" fill="none" stroke-width="15">
-  <path stroke="#4ce0ff" d="M98 182v16m28-29v42m28-67v92m28-66v40m28-55v70m28-41v12m28-18v24m28-65v106m28-75v44m28-66v88m28-62v36m28-24v12"/>
-  <path stroke="#fe8250" d="M98 302v14m28-36v58m28-78v98m28-72v46m28-34v22m28-19v16m28-41v66m28-53v40m28-70v100m28-81v62m28-52v42m28-28v14"/>
+  <path stroke="#ff6d4d" d="M98 182v16m28-29v42m28-67v92m28-66v40m28-55v70m28-41v12m28-18v24m28-65v106m28-75v44m28-66v88m28-62v36m28-24v12"/>
+  <path stroke="#b29bff" d="M98 302v14m28-36v58m28-78v98m28-72v46m28-34v22m28-19v16m28-41v66m28-53v40m28-70v100m28-81v62m28-52v42m28-28v14"/>
 </g>
 <path d="M238 112h36l-14 19v237l14 19h-36l14-19V131z" fill="#fff0d8"/>
 </svg>

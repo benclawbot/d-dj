@@ -23,7 +23,7 @@ const other = id => id === 'A' ? 'B' : 'A'
 const engine = new Engine()
 const ids = ['A','B']
 const decks = {}
-const pattern = {A: ['#68e6ff','#238cb9','#d7faff','#2dc7ea'], B: ['#ff885c','#cc5033','#ffe2a4','#ff8257']}
+const pattern = {A: ['#ff6d4d','#b33726','#ffe1ae','#ff834e'], B: ['#b29bff','#6743be','#efe9ff','#a88aff']}
 const station = $('#station')
 const desktop = matchMedia('(min-width:1024px) and (min-height:541px)')
 const fxNames = {echo:'Echo',pingpong:'Ping pong',reverb:'Reverb',flanger:'Flanger',phaser:'Phaser',gate:'Gate',crush:'Crush',roll:'Roll'}
@@ -386,7 +386,7 @@ function detailed(id,d,s) {
   if(!w || !h)return
   const colors=pattern[id],{cursor,perSecond}=geometry(d,s)
   const start=s.position-cursor/perSecond,end=start+w/perSecond
-  ctx.fillStyle='#071120';ctx.fillRect(0,0,w,h)
+  ctx.fillStyle='#101115';ctx.fillRect(0,0,w,h)
   if(!s.loaded) {
     ctx.fillStyle='#bdcee7';ctx.textAlign='center';ctx.font='13px DM, sans-serif'
     ctx.fillText(d.loading?'Analyzing audio…':'Tap the title to choose a track',w*.5,h*.5+4);return
@@ -395,14 +395,14 @@ function detailed(id,d,s) {
   const low=Math.ceil((start-s.offset)/step),high=Math.ceil((end-s.offset)/step)
   const ruler=h>44?15:11
   const waveH=h-ruler-1
-  ctx.fillStyle='#10233d';ctx.fillRect(0,ruler,w,waveH)
-  ctx.fillStyle='#091426';ctx.fillRect(0,ruler,w,waveH*.5)
+  ctx.fillStyle='#201c26';ctx.fillRect(0,ruler,w,waveH)
+  ctx.fillStyle='#15141a';ctx.fillRect(0,ruler,w,waveH*.5)
   if(s.loop){
-    ctx.fillStyle=id==='A'?'#3cccea40':'#fc905636'
+    ctx.fillStyle=id==='A'?'#ff6d4d40':'#b29bff3a'
     ctx.fillRect((s.loop.start-start)*perSecond,0,(s.loop.end-s.loop.start)*perSecond,h)
   }
   ctx.font=(h>50?'12':'10')+'px Meter,monospace';ctx.textAlign='left'
-  ctx.fillStyle='#354861';ctx.fillRect(0,ruler+waveH/2,w,1)
+  ctx.fillStyle='#504a56';ctx.fillRect(0,ruler+waveH/2,w,1)
   ctx.save();ctx.translate(0,ruler)
   waveShape(ctx,s,w,waveH,start,end,colors)
   ctx.restore()
@@ -419,7 +419,7 @@ function detailed(id,d,s) {
       if(i>=0 && (barPx>34 || i%8===0))ctx.fillText(String(i/4+1),x+3,ruler-3)
     }
   }
-  ctx.fillStyle='#00061740';ctx.fillRect(0,0,cursor,h)
+  ctx.fillStyle='#07060c4d';ctx.fillRect(0,0,cursor,h)
   const marker=(time,label,color)=>{
     const x=Math.round((time-start)*perSecond)
     if(x<0||x>w)return
@@ -435,7 +435,7 @@ function detailed(id,d,s) {
 function overview(id,d,s) {
   const {ctx,w,h,ratio}=d.strip
   if(!w||!h)return
-  ctx.fillStyle='#09111e';ctx.fillRect(0,0,w,h)
+  ctx.fillStyle='#16151b';ctx.fillRect(0,0,w,h)
   if(!s.loaded)return
   if(d.cache?.source!==s.peaks) {
     const canvas=document.createElement('canvas')
