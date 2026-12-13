@@ -41,13 +41,16 @@ test('pressing Play again cancels a queued launch',()=>{
  assert.equal(engine.state('B').playing,false);
  assert.equal(capture.length,2);
 });
-test('an uncertain grid cannot start until Beat 1 is confirmed',()=>{
+test('an uncertain incoming grid plays immediately at native speed, then syncs after Beat 1 is confirmed',()=>{
  const {clock,engine,capture}=setup({},{confidence:.11,gridReady:false});
  engine.toggleAutoPlay('A');clock.currentTime=1.21;
- assert.equal(engine.toggleAutoPlay('B'),'blocked');
- assert.equal(engine.state('B').playing,false);
- assert.equal(capture.length,1);
+ assert.equal(engine.toggleAutoPlay('B'),'manual');
+ assert.equal(engine.state('B').playing,true);
+ assert.equal(engine.state('B').sync,'off');
+ assert.deepEqual(capture.at(-1),{deck:'B',pos:0,when:1.21,rate:1});
+ assert.equal(engine.state('A').playing,true);
  assert.throws(()=>engine.match('B'),/Beat 1/);
+ engine.pause('B');
  engine.setGrid('B',128,.10);
  assert.equal(engine.toggleAutoPlay('B'),'armed');
  nearly(capture.at(-1).when,3);
@@ -80,4 +83,14 @@ test('a validated bar overrides a low prior tempo confidence in either deck',()=
   const sourceBar=(event.pos-newD.offset)*newD.bpm/240;
   nearly(sourceBar,Math.round(sourceBar));
  }
+});
+
+test('a confirmed track can also play if the already-playing deck has no confirmed bar',()=>{
+ const {clock,engine,capture}=setup({gridReady:false});
+ assert.equal(engine.toggleAutoPlay('A'),'manual');
+ clock.currentTime=1.46;
+ assert.equal(engine.toggleAutoPlay('B'),'manual');
+ assert.deepEqual(capture.at(-1),{deck:'B',pos:0,when:1.46,rate:1});
+ assert.equal(engine.state('B').sync,'off');
+ assert.equal(engine.state('A').playing,true);
 });

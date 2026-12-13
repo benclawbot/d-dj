@@ -69,12 +69,12 @@ test('A/L shortcuts and visible Play are gated from first file read until the ch
   key('a');assert.deepEqual(clicks,['B'])
   Object.assign(states.A,{loading:false,gridReady:false})
   jobs[0].resolve();await loading
-  assert(d.analysis.hidden && d.play.disabled && !d.hint.hidden)
+  assert(d.analysis.hidden && !d.play.disabled && !d.hint.hidden)
   assert(ready('A') && !d.grid.inert && d.wave.tabIndex===0)
-  key('a');assert.deepEqual(clicks,['B'])
+  key('a');assert.deepEqual(clicks,['B','A'])
   fixGrid('A',133,.24)
   assert(saved.at(-1).manualGrid && !d.play.disabled)
-  key('a');assert.deepEqual(clicks,['B','A'])
+  key('a');assert.deepEqual(clicks,['B','A','A'])
 })
 test('superseded progress, failure and completion cannot replace a new selection',async()=>{
   const {decks,jobs,loadTrack,states}=setup()

@@ -1,4 +1,4 @@
-import { Engine } from './engine.js'
+import { Engine } from './engine.js?v=10'
 import { library } from './library.js'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
@@ -86,7 +86,7 @@ function build(id) {
   const lane = append('#bridge','lane',`
     <button class="lane-head" data-action="browse" aria-label="Open library for deck ${id}">
       <span class="flag">${id}</span><span class="track-name"><span class="title">Loading crate…</span><span class="track-artist"></span></span>
-      <span class="grid-hint" hidden>Set beat 1 in Grid</span>
+      <span class="grid-hint" hidden>Sync needs beat 1</span>
       <span class="bar">—</span><span class="pitch">0.0%</span><span class="bpm"><span>—</span><small>BPM</small></span>
       <span class="time"><span class="elapsed"></span><span class="remain">−0:00</span></span>
     </button>
@@ -246,14 +246,10 @@ function bindPad(id,pad) {
 }
 // This guard also runs on keyboard commands. A disabled button alone would
 // still allow the A/L shortcuts to play the previous file during a replacement.
-function ready(id,forPlay=false) {
+function ready(id) {
   const d=decks[id],s=engine.state(id)
   if(d.loading || s.loading)toast('Deck '+id+' is loading…')
-  else if(s.loaded) {
-    if(!forPlay || s.gridReady)return true
-    choosePanel('grid')
-    toast(id+' · Drag the waveform to the first downbeat, then tap Set beat 1.',4400)
-  }
+  else if(s.loaded)return true
   else {openLibrary(id);toast('Choose a track for deck '+id+'.')}
   return false
 }
@@ -268,12 +264,15 @@ function fixGrid(id,bpm,offset,confirm=false) {
 function action(id,cmd,btn) {
   const d=decks[id],s=engine.state(id)
   if(cmd==='browse'){openLibrary(id);return}
-  if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id,cmd==='play'))return
+  if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id))return
   if(cmd==='play')unlock()
   switch(cmd){
     case 'play':{
       const mode=engine.toggleAutoPlay(id)
-      if(mode==='tempo')toast(`${id} · Tempo matched. Set Beat 1 in Grid for bar alignment.`)
+      if(mode==='manual'){
+        const unresolved=s.gridReady?other(id):id
+        toast(`${id} · Playing without sync. Set beat 1 on deck ${unresolved} to enable sync.`)
+      } else if(mode==='tempo')toast(`${id} · Tempo matched. Use whole-bar loops for bar alignment.`)
       break
     }
     case 'cue':engine.cue(id);break
@@ -356,7 +355,7 @@ function updateAvailability(d,s) {
   const loading=!!d.loading || !!s.loading
   const available=!loading && !!s.loaded
   const needsGrid=available && !s.gridReady
-  d.play.disabled=!available || needsGrid
+  d.play.disabled=!available
   d.cue.disabled=!available
   d.hint.hidden=!needsGrid
   d.lane.classList.toggle('needs-grid',needsGrid)
@@ -370,7 +369,7 @@ function updateAvailability(d,s) {
   d.pads.inert=loading
   d.play.setAttribute('aria-busy',String(loading))
   if(d.play.disabled){
-    d.play.title=loading?'Waiting for analysis':needsGrid?'Set beat 1 in Grid to enable playback':'Choose a track'
+    d.play.title=loading?'Waiting for analysis':'Choose a track'
     d.play.classList.remove('playing','queued')
     press(d.play,false)
   }
@@ -601,7 +600,7 @@ function render(id,s) {
       d.play.setAttribute('aria-label',(s.armed?'Cancel queued launch on':running?'Pause':'Play')+' deck '+id)
       press(d.play,running)
       d.play.classList.toggle('queued',s.armed)
-      if(!d.play.disabled)d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':'Play deck; sync automatically if the other deck is running.')
+      if(!d.play.disabled)d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':s.gridReady?'Play deck; sync when both decks have a confirmed grid.':'Play without sync; set beat 1 in Grid to enable sync.')
       d.mode=s.sync;d.wasPlaying=s.playing;d.wasArmed=s.armed;d.rateLast=s.rate
     }
     const beat=s.loaded && s.gridReady?Math.floor((s.position-s.offset)*s.bpm/60+.00001):-1
@@ -689,7 +688,7 @@ function trackInfo(track) {
     content.push(remove)
   } else {
     if(track.credit)content.push(create('p',track.credit))
-    if(track.gridStatus==='tempo-only')content.push(create('p','D-DJ checks the downbeat when you load this track. If asked, set beat 1 in Grid.'))
+    if(track.gridStatus==='tempo-only')content.push(create('p','D-DJ checks the downbeat when you load this track. You can listen and mix manually if sync needs a beat 1 correction.'))
     if(track.sourceUrl)content.push(link('Artist & source',track.sourceUrl))
     if(track.licenseUrl)content.push(link(track.license||'License',track.licenseUrl))
     if(track.downloadUrl)content.push(link('Original recording',track.downloadUrl))
@@ -751,10 +750,10 @@ async function loadTrack(id,track,{startup=false}={}) {
     d.loop=4;d.taps=[];d.cache=null;d.tiles=null
     const state=engine.state(id)
     if(!state.manualGrid)library.update(track,state).catch(report)
-    if(!state.gridReady)toast(`${id} · Find the downbeat on the waveform, then choose Grid → Set beat 1.`,5200)
+    if(!state.gridReady && !startup)toast(`${id} · Ready to play. For sync, line up beat 1 and choose Grid → Set beat 1.`,5200)
     else if(!startup)toast(`${id} · ${track.title}`)
     if(!startup && !desktop.matches && station.dataset.panel==='crate')
-      choosePanel(state.gridReady?'mix':'grid')
+      choosePanel('mix')
   } catch(error) {
     if(d.request!==request)return
     toast(`${id} · ${error?.message||'Could not load this track.'}`,4000)

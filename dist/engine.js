@@ -593,7 +593,7 @@ export class Engine {
   }
   play(id) {
     const d=this.decks[id]
-    if (!d.buffer || d.playing || d.loading || !d.gridReady) return
+    if (!d.buffer || d.playing || d.loading) return
     if(this.ctx.state==='suspended' && !this.ctx.startRendering) this.unlock().catch(()=>{})
     this._start(d,d.pos>=d.buffer.duration-.0001 ? 0 : d.pos)
   }
@@ -607,9 +607,15 @@ export class Engine {
   toggleAutoPlay(id) {
     const d=this.decks[id],lead=this.decks[other(id)]
     if(!d.buffer) return 'off'
-    if(d.loading || !d.gridReady) return 'blocked'
+    if(d.loading) return 'blocked'
     if(d.playing){this.pause(id);return 'off'}
-    if(!lead.buffer || !lead.playing || lead.t>this.ctx.currentTime){this.play(id);return 'off'}
+    const leadRunning=lead.buffer && lead.playing && lead.t<=this.ctx.currentTime
+    // An uncertain bar phase blocks auto-sync, not listening or manual mixing.
+    if(!d.gridReady || (leadRunning && (lead.loading || !lead.gridReady))){
+      this.play(id)
+      return 'manual'
+    }
+    if(!leadRunning){this.play(id);return 'off'}
     const ratio=lead.bpm*lead.rate/d.bpm
     if(!Number.isFinite(ratio) || ratio<.25 || ratio>4){this.play(id);return 'off'}
     const mode=this.match(id,{quantum:4})

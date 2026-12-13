@@ -86,16 +86,17 @@ test('module worker: bounded transferable full-rate stereo, identical grid to fa
   assert.equal(result.loading,false)
 })
 
-test('review blocks playback until explicit Beat 1; user grid survives reanalysis',async()=>{
+test('review permits playback but not automatic sync; confirmed grid survives reanalysis',async()=>{
   const e=deckEngine(), silent=buffer(true)
   const grid={bpm:130,offset:1.23,confidence:1}
   const state=await e.load('A',silent,grid)
   assert(!state.gridReady && !state.manualGrid)
-  assert.equal(e.toggleAutoPlay('A'),'blocked')
-  e.play('A')
+  assert.equal(e.toggleAutoPlay('A'),'manual')
+  assert(e.state('A').playing && e.state('A').sync==='off')
+  e.toggleAutoPlay('A')
   assert(!e.state('A').playing)
   e.setGrid('A',grid.bpm,0,{confirm:false})
-  assert.equal(e.toggleAutoPlay('A'),'blocked')
+  assert(!e.state('A').gridReady)
   e.seek('A',grid.offset)
   e.setGrid('A',grid.bpm,e.state('A').position)
   assert(e.state('A').gridReady && e.state('A').manualGrid)
