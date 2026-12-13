@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png?v=2">
   <link rel="apple-touch-icon" href="./icon-192.png?v=2">
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./style.css?v=4">
 </head>
 <body>
 <main id="station" data-panel="mix">
@@ -63,7 +63,7 @@
       <button class="compact-import" id="import-small">+ MP3</button>
     </div>
     <p id="lib-note" hidden></p>
-    <div id="rows" tabindex="0" role="region" aria-label="Track list: choose A or B to load"></div>
+    <div id="rows" tabindex="0" role="region" aria-label="Track list: tap a track to load the idle deck or choose A or B"></div>
   </section>
   <footer class="cross">
     <button id="cut-a" aria-label="Crossfade fully to A">A</button>
@@ -80,15 +80,13 @@
     <label class="setting" for="master"><span>Master level</span><output id="master-value">80%</output></label>
     <input type="range" id="master" min="0" max="120" value="80" aria-label="Master level">
     <label class="setting"><span>Waveform zoom</span><select id="zoom"><option value="1">Standard</option><option value="2">2× close</option><option value="4">4× close</option><option value="0.5">Wide</option></select></label>
-    <label class="setting"><span>Split cue</span><input type="checkbox" id="split"></label>
-    <p>Requires a stereo splitter. Left: mono master. Right: the channels selected with the headphone buttons. Recordings use the full master.</p>
     <label class="setting"><span>Protect playing decks</span><input type="checkbox" id="protect" checked></label>
     <div id="latest-mix" hidden><button class="ivory hardware" id="open-mix">Last recording</button></div>
     <details open><summary>Quick start</summary>
-      <p>Press Play on A. Tap Match on B to match the tempo and launch on the next bar. Move the crossfader to blend. Tap a track name to open the library, then tap A or B to load.</p>
+      <p>Press Play on A. Tap Match on B to match the tempo and launch on the next bar. Move the crossfader to blend. In Library, tap a track to load the idle deck, or choose A or B yourself. If both are playing, pause one first.</p>
       <p>Drag a large waveform to scrub, or tap its thin overview to jump. Drag knobs up or down. Double-tap a knob to reset it. Tap KILL under High, Mid or Low to silence that band. A red light shows it’s cut. Tap again to restore the knob’s setting.</p>
       <p>Set a cue in Pads, then use Cue to return and pause. Tap a numbered pad to save or recall its position. Hold it to erase. Grid lets you fix estimated BPM and downbeats. Tempo changes also change pitch.</p>
-      <p>MP3 imports stay in this browser. Keep your original files: clearing site data or running out of storage can remove local copies. Tap a track's title in Library for credits or to remove an import.</p>
+      <p>MP3 imports stay in this browser. Keep your original files: clearing site data or running out of storage can remove local copies. Tap ••• beside a track for credits or to remove an import.</p>
       <p class="keys">Keyboard: A / L play or pause, S / K cue, D / J match. Press C to center the crossfader.</p>
     </details>
     <button id="credits" class="link">Music &amp; software credits</button>
@@ -100,6 +98,6 @@
 </dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>D-DJ requires JavaScript and Web Audio.</noscript>
-<script type="module" src="./app.js?v=3"></script>
+<script type="module" src="./app.js?v=4"></script>
 </body>
 </html>

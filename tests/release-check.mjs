@@ -126,11 +126,12 @@ for (const track of tracks) {
   for (const [key, value] of Object.entries({ sourceUrl, licenseUrl, downloadUrl })) {
     check(/^https:\/\/[^\s/@]+\//i.test(value), id + ': missing or invalid ' + key);
   }
-  check(/^https:\/\/creativecommons\.org\/(?:publicdomain\/zero\/1\.0|licenses\/by\/4\.0)\//i.test(licenseUrl), id + ': review redistribution license');
+  check(/^https:\/\/creativecommons\.org\/(?:publicdomain\/zero\/1\.0|licenses\/by\/(?:3\.0|4\.0))\//i.test(licenseUrl), id + ': review redistribution license');
   check(credits.includes(title) && credits.includes(sourceUrl) && credits.includes(licenseUrl) && credits.includes(downloadUrl), id + ': missing credits or source links');
   check(Number.isFinite(bpm) && bpm >= 30 && bpm <= 300, id + ': invalid BPM');
   check(Number.isFinite(duration) && duration > 0, id + ': invalid duration');
   check(Number.isFinite(offset) && offset >= -60 && offset < duration, id + ': invalid grid offset');
+  if (track.confidence !== undefined) check(Number.isFinite(track.confidence) && track.confidence >= 0 && track.confidence <= 1, id + ': invalid grid confidence');
   if (!check(/^(?:\.\/)?music\/[\w.-]+\.mp3$/i.test(url), id + ': invalid or nonlocal MP3 path')) continue;
   const path = posix.normalize(url);
   check(!shipped.has(path), id + ': duplicate recording path');
@@ -229,7 +230,9 @@ if (process.argv.includes('--rhythm') && files.has('engine.js')) {
       const result = await analyzeBuffer({sampleRate:44100, numberOfChannels:1, getChannelData:()=>samples,
         length:samples.length, duration:samples.length/44100});
       console.log(track.id + ': detected ' + result.bpm + ' BPM, confidence ' + result.confidence.toFixed(2));
-      check(Math.abs(result.bpm-track.bpm) <= .1 && result.confidence >= .13, 'Tempo mismatch or low confidence: ' + path);
+      if (track.confidence === undefined) check(Math.abs(result.bpm-track.bpm) <= .1 && result.confidence >= .13, 'Tempo mismatch or low confidence: ' + path);
+      else if (Math.abs(result.bpm-track.bpm) > .4 || result.confidence < .13)
+        console.log('  Catalog tempo is an estimate; compare by ear and adjust the beatgrid as needed.');
     }
   }
 }

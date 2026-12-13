@@ -8,7 +8,7 @@
 
 ## Your first mix
 
-1. Open the **Library** and tap **A** or **B** to put a track on that deck. Use **+ MP3** to select your own MP3s from Files or your desktop.
+1. In **Library**, tap a track to load the idle deck, or tap **A** or **B** to choose the deck. Tap **•••** for credits or to remove an import. Use **+ MP3** to select your own MP3s from Files or your desktop.
 2. Play Deck A. On Deck B, use **Match** to align the incoming track to A. Check the bar markers and adjust the grid if the analysis is off.
 3. Bring B into the mix with the channel EQ, filter and crossfader. Use cues, loops and effects to shape the transition.
 
@@ -16,7 +16,7 @@
 
 - **Phase bridge:** two audio-derived waveforms, shared playhead, numbered bars, cue markers, and a seekable overview.
 - **Deck controls:** play, cue, eight hot cues, beat jump, quantized loops, manual tempo and downbeat correction. Match can arm the incoming track for the next bar.
-- **Mixer:** trim, dedicated High, Mid and Low KILL buttons with red indicators, bipolar filter, channel and master levels, equal-power crossfader, and split-mono cue monitoring for a stereo splitter.
+- **Mixer:** trim, dedicated High, Mid and Low KILL buttons with red indicators, bipolar filter, channel and master levels, per-channel mute and an equal-power crossfader.
 - **Effects:** echo, ping-pong delay, reverb, flanger, phaser, gate, bit crush and roll, with beat division and wet/dry controls.
 - **Recording:** export the stereo master as MP3. Local music remains on the device, and the installable shell does not cache the web playlist’s audio for offline listening.
 
@@ -26,13 +26,14 @@ Tempo changes also change pitch; this release does not have key lock. Imported B
 
 Your imported files stay in the browser on the device where you added them. The app never sends them to a server. Clearing site data can remove that device’s library. Keep your original MP3s.
 
-See [music credits](dist/music-credits.md) for the included tracks, their sources and licenses. These licenses do not apply to user-supplied files.
+The web crate has 36 DJ-length cuts, including 30 warehouse-leaning additions. See [music credits](dist/music-credits.md) for the original releases, full-length sources and licenses. These licenses do not apply to user-supplied files.
 
 ## Run locally
 
-Serve `dist/` over localhost; opening `index.html` as a file is not supported.
+Run the crate sync once to fetch and checksum any audio assets not included in the Git checkout. Serve `dist/` over localhost; opening `index.html` as a file is not supported.
 
 ```sh
+node scripts/sync-audio.mjs
 python3 -m http.server 8080 --directory dist
 ```
 

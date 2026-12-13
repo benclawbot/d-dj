@@ -101,8 +101,8 @@ button.match.armed{background:#fcb961!important;color:var(--black)!important}
 .channel,.unit{position:relative}
 .channel+.channel,.unit+.unit{border-left:1px solid #061852a1;box-shadow:inset 1px 0 #ffffff25}
 .channel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(46px,29%);grid-template-rows:repeat(3,minmax(0,1fr));gap:4px 0;min-width:0;
-  padding:clamp(4px,1.15dvh,12px) 3px;grid-template-areas:"trim high fader" "filter mid fader" "phones low fader";container-type:size}
-.channel.b{grid-template-columns:minmax(46px,29%) repeat(2,minmax(0,1fr));grid-template-areas:"fader high trim" "fader mid filter" "fader low phones"}
+  padding:clamp(4px,1.15dvh,12px) 3px;grid-template-areas:"trim high fader" "filter mid fader" "mute low fader";container-type:size}
+.channel.b{grid-template-columns:minmax(46px,29%) repeat(2,minmax(0,1fr));grid-template-areas:"fader high trim" "fader mid filter" "fader low mute"}
 .knob-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:0;min-width:0}
 .knob-tag,.tiny-label,.tag{font-size:clamp(.7rem,3vw,.8rem);font-weight:850;letter-spacing:.065em;text-transform:uppercase;text-shadow:0 1px #0a1f7580;white-space:nowrap}
 .knob-tag{height:1.38rem;display:flex;align-items:center;justify-content:center;width:100%;line-height:1}
@@ -121,10 +121,9 @@ button.knob-tag[aria-pressed=true]:before{background:#ffce69;box-shadow:0 0 5px 
 .knob-cap:before{content:'';position:absolute;inset:0;border-radius:50%;background:linear-gradient(var(--paper),var(--paper)) 50% 4%/8% 37% no-repeat;transform:rotate(var(--turn))}
 .knob[data-knob=filter] .knob-cap:before,.knob[data-fx=wet] .knob-cap:before{background-image:linear-gradient(#0c1927,#0c1927)}
 .knob[data-knob=trim]{scale:.91}
-.phones{grid-area:phones;display:flex;flex-direction:column;justify-content:center;gap:clamp(5px,1dvh,9px);padding:0 clamp(3px,1vw,10px)}
-.phones button{min-height:0;flex:1;max-height:44px;font-size:.68rem;font-weight:900}
-.phones svg{height:18px;width:18px}
-.phones button[data-action=mute][aria-pressed=true]{background:#f76a58}
+.mute{grid-area:mute;display:flex;flex-direction:column;justify-content:center;padding:0 clamp(3px,1vw,10px)}
+.mute button{min-height:0;flex:1;max-height:44px;font-size:.68rem;font-weight:900}
+.mute button[data-action=mute][aria-pressed=true]{background:#f76a58}
 .channel-volume{grid-area:fader;display:grid;grid-template-rows:26px 1fr 20px;min-height:0;justify-items:center;gap:3px;min-width:0}
 .channel-letter{font-weight:1000;align-self:center}
 .db-readout{font:400 .72rem var(--mono);color:var(--track)}
@@ -194,8 +193,11 @@ input[type=range]{appearance:none;-webkit-appearance:none;background:none;cursor
 #lib-note{font-size:.81rem;color:#ffcf8f;max-height:46px;overflow:auto;grid-row:3;line-height:1.2}
 #rows{grid-row:4;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#425678 #12203b;
   -webkit-overflow-scrolling:touch}
-.track-row{display:flex;align-items:center;gap:6px;padding:8px 0 9px;border-top:1px solid #ffffff1f}
+.track-row{cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 0 9px;border-top:1px solid #ffffff1f}
 .track-row:first-child{border-top:none}
+.track-row .track-details{flex:0 0 36px;height:44px;font:700 13px/1 DM,Arial,sans-serif;letter-spacing:1px;color:#d2cfd2;border-radius:5px}
+.track-row .track-details:active,.track-row .info:active{background:#ffffff16}
+@media (min-width:1024px) and (max-width:1200px){.track-row .track-details{flex-basis:30px}}
 .track-row .info{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;text-align:left;flex:1;align-items:center;min-width:0}
 .track-row strong,.track-row .byline,.track-row small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .track-row strong{font-size:.92rem;font-weight:740}.track-row .byline{font-weight:450;font-size:.8rem;color:#c5d1e9}
@@ -255,7 +257,7 @@ details p+p{margin-top:10px}
   :root{--gap:4px;--head:39px;--screenH:clamp(146px,29dvh,186px);--rail:41px;--tabs:36px;--cross:43px}
   .lane{grid-template-rows:22px minmax(0,1fr) 15px}.channel-volume{grid-template-rows:20px 1fr 15px}.unit{gap:4px;padding-block:4px}
   .knob-tag{height:1.05rem;font-size:.7rem}.knob{max-height:calc(100% - 17px)}
-  .phones{gap:4px}.phones svg{height:14px}.phones button{font-size:.65rem}
+  .mute button{font-size:.65rem}
   .channel{padding-block:4px}.unit-heading .channel-letter{height:18px;width:19px;font-size:.76rem}
   .mast .hardware{height:34px}
   #sources button,#sort,.compact-import{height:28px}.track-row{padding-block:5px}.searchrow #search{height:32px}
@@ -478,7 +480,7 @@ dialog::backdrop{background:#0d0d0ec9}
 .rail,.unit,.channel,.track-row .load{
   --ddj-key-color:linear-gradient(175deg,color-mix(in srgb,var(--track) 71%,white),var(--track) 60%,color-mix(in srgb,var(--track) 89%,#171211));
 }
-.mast .hardware,.rail button,.unit .unit-btn,.phones .unit-btn,.unit .pad,.unit .fx-list button,
+.mast .hardware,.rail button,.unit .unit-btn,.mute .unit-btn,.unit .pad,.unit .fx-list button,
 .track-row .load,#crate .compact-import,#crate .hardware,dialog .hardware,dialog .close{
   border:1px solid #201f21;border-radius:6px;background:var(--ddj-key-dark);color:#f9f7f0;
   box-shadow:var(--ddj-key-face),0 1px 0 #101012,0 2px 2px #12111561;
@@ -530,12 +532,12 @@ dialog::backdrop{background:#0d0d0ec9}
 #pages button[data-on=true]::after{box-shadow:0 0 0 1px #311e0c,0 0 5px #ffab25}
 .unit .pad,.unit .fx-list button{border-radius:4px}
 .unit .pad[aria-pressed=true],.unit .unit-btn[aria-pressed=true],.unit .fx-list button[aria-pressed=true],
-.phones .unit-btn[aria-pressed=true],.track-row .load.active{
+.mute .unit-btn[aria-pressed=true],.track-row .load.active{
   background:var(--ddj-key-color);border-color:#1e1c1f;color:#1d171b;text-shadow:none;
   box-shadow:inset 0 1px #fffa,inset 0 -2px #23152a44,0 1px 1px #0008
 }
 .unit .pad.triggered{color:#151517;box-shadow:0 0 10px var(--track)}
-.phones button[data-action=mute][aria-pressed=true]{background:#ff7254;color:#181617}
+.mute button[data-action=mute][aria-pressed=true]{background:#ff7254;color:#181617}
 .track-row .load{color:var(--track);font-size:1rem}
 #sources button{color:#efeee8;background:#363539;box-shadow:inset 0 1px #fff2,0 1px 2px #0006}
 #sources button[aria-pressed=true]{background:var(--ddj-key-cream);color:#242124;box-shadow:inset 0 1px 2px #0004}

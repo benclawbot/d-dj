@@ -39,6 +39,8 @@ export function parsePlaylist(json, root = MANIFEST) {
     };
     const offset = number(row.offset, -60, item.duration ?? 86400);
     if (offset !== undefined) item.offset = offset;
+    const confidence=number(row.confidence,0,1);
+    if (confidence !== undefined) item.confidence=confidence;
     tracks.set(id, item);
   }
   return [...tracks.values()];

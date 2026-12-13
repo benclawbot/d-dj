@@ -23,12 +23,14 @@ function audio(n=0,name='Artist – Floor.mp3') {
 const idb = await import(process.env.DDJ_IDB_POLYFILL || 'fake-indexeddb').catch(()=>null);
 
 test('catalog: stable IDs, checked URLs, absolute file paths, no dangling unsafe media or credits',()=>{
-  const items=parsePlaylist({tracks:[remote, remote, null, {...remote,id:'js',url:'javascript:alert(1)'},
+  const items=parsePlaylist({tracks:[{...remote,confidence:.06}, remote, null, {...remote,id:'js',url:'javascript:alert(1)'},
     {...remote,id:'local:bad',url:'https://good.example/a.mp3'},
-    {...remote,id:'safe',url:'https://other.example/a.mp3',offset:undefined,sourceUrl:'data:text/html,test'}]},root);
+    {...remote,id:'safe',url:'https://other.example/a.mp3',offset:undefined,confidence:1.2,sourceUrl:'data:text/html,test'}]},root);
   assert.equal(items.length,2);
   assert.equal(items[0].url,'https://example.org/dj/music/001.mp3');
   assert.equal(items[0].offset,0);
+  assert.equal(items[0].confidence,.06);
+  assert.ok(!('confidence' in items[1]));
   assert.ok(!('offset' in items[1]));
   assert.equal(items[1].sourceUrl,undefined);
   assert.throws(()=>parsePlaylist({},root));

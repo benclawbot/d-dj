@@ -30,7 +30,7 @@ const fxNames = {echo:'Echo',pingpong:'Ping pong',reverb:'Reverb',flanger:'Flang
 const beatOptions = [.0625,.125,.25,.5,.75,1,1.5,2,4,8]
 const glyph = (d, className='') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="${className}"><path d="${d}"/></svg>`
 const playSvg = glyph('M6 4L20 12L6 20Z','play-icon') + glyph('M6 4H10V20H6ZM14 4H18V20H14Z','pause-icon')
-const phones = glyph('M3 14V12a9 9 0 1 1 18 0v2M3 13h5v8H5a2 2 0 0 1-2-2zM21 13h-5v8h3a2 2 0 0 0 2-2z')
+let nextDeck = 'A'
 const knobs = new Map()
 let zoom = 1, toastTimer = 0, frame = 0, source = 'all', sortBy = 0, lastFXPanel = 'fx', lastTake = null
 
@@ -55,7 +55,8 @@ function choosePanel(name) {
   $$('#pages button').forEach(btn => press(btn, btn.dataset.panel === panel))
   for (const id of ids) if (decks[id]) updateControls(id)
 }
-function openLibrary() {
+function openLibrary(preferred) {
+  if(preferred)nextDeck=preferred
   choosePanel('crate')
   if (desktop.matches) $('#search').focus()
 }
@@ -94,7 +95,7 @@ function build(id) {
     <button class="match" data-action="match" title="Match BPM and beat to the other deck" aria-label="Match deck ${id}"><span>MATCH</span></button>`)
   const mix = append('#mix','channel',`
     ${rotary('trim','Trim')}${rotary('high','High')}${rotary('mid','Mid')}${rotary('low','Low')}${rotary('filter','Filter')}
-    <div class="phones">${action('phones',phones,'Monitor in split cue')}${action('mute','MUTE','Mute')}</div>
+    <div class="mute">${action('mute','MUTE','Mute')}</div>
     <div class="channel-volume">${letter}
       <div class="volume-track"><span class="level-track"><i></i></span>
         <input type="range" min="0" max="100" value="100" aria-label="Deck ${id} volume" aria-orientation="vertical">
@@ -236,7 +237,7 @@ function bindPad(id,pad) {
 function ready(id) {
   if(!decks[id].loading && engine.state(id).loaded)return true
   if(decks[id].loading)toast('Deck '+id+' is loading…')
-  else {openLibrary();toast('Choose a track for deck '+id+'.')}
+  else {openLibrary(id);toast('Choose a track for deck '+id+'.')}
   return false
 }
 function fixGrid(id,bpm,offset) {
@@ -249,8 +250,8 @@ function fixGrid(id,bpm,offset) {
 }
 function action(id,cmd,btn) {
   const d=decks[id],s=engine.state(id)
-  if(cmd==='browse'){openLibrary();return}
-  if(!['mute','phones','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id))return
+  if(cmd==='browse'){openLibrary(id);return}
+  if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id))return
   if(cmd==='play' || cmd==='match')unlock()
   switch(cmd){
     case 'play':engine.toggle(id);break
@@ -263,10 +264,6 @@ function action(id,cmd,btn) {
       toast(`${id} · ${message}`);break
     }
     case 'mute':engine.set(id,'mute',!s.params.mute);break
-    case 'phones':{
-      if(!$('#split').checked){openPrefs();$('#split').focus();toast('Split cue needs a stereo splitter.');return}
-      engine.set(id,'cueMonitor',!s.params.cueMonitor);break
-    }
     case 'kill':{
       const band=btn.dataset.band
       if(Object.hasOwn(d.kills,band)){
@@ -312,7 +309,6 @@ function updateControls(id) {
   if(!d)return
   const get = (parent,cmd) => $('[data-action="'+cmd+'"]',parent)
   press(get(d.mix,'mute'),s.params.mute)
-  press(get(d.mix,'phones'),s.params.cueMonitor && $('#split').checked)
   $$('[data-action=quant]',station).filter(btn=>btn.closest('[data-deck]').dataset.deck===id).forEach(btn=>press(btn,s.quantize))
   $$('.pad',d.pads).forEach((pad,i)=>{
     const value=s.hotcues[i]
@@ -606,13 +602,23 @@ function titleFor(id) {
   d.lane.querySelector('button').setAttribute('aria-label',`${id}: ${label}. Open library.`)
   d.dirty=true
 }
+// Read transport state at the tap, not when the list was last rendered.
+// Automatic loads never interrupt a live channel or a queued bar launch.
+function loadIdle(track) {
+  const states=[nextDeck,other(nextDeck)].map(id=>({id,...engine.state(id)}))
+  const idle=states.filter(s=>!s.playing&&!s.armed&&!s.loading&&!decks[s.id].loading)
+  const target=idle.find(s=>!s.loaded) || idle.find(s=>s.position>=s.duration) || idle[0]
+  if(target)return loadTrack(target.id,track)
+  if(states.some(s=>s.loading||decks[s.id].loading))toast('Wait for loading to finish, then tap again.')
+  else toast('Both decks in use. Pause one to load a track.')
+}
 async function loadTrack(id,track,{startup=false}={}) {
   const d=decks[id],s=engine.state(id)
   if(s.playing||s.armed) {
     if($('#protect').checked){toast('Pause '+id+' first · Load protection is on.');return}
     engine.pause(id)
   }
-  if(!startup)unlock()
+  if(!startup){unlock();nextDeck=other(id)}
   const request=++d.request
   d.loading=track;titleFor(id);drawRows()
   try {
@@ -655,14 +661,33 @@ function drawRows() {
     const row=create('article','','track-row'),info=create('button','','info')
     const cover=create('span','','cover')
     const art=['lilith','why','electrickery','rebellion','granada','hymn']
-    cover.dataset.art=art.includes(t.id)?t.id:'user'
-    if(cover.dataset.art==='user')cover.textContent=t.title.slice(0,1).toUpperCase()
+    if(t.source==='local'){
+      cover.dataset.art='user'
+      cover.textContent=t.title.slice(0,1).toUpperCase()
+    } else if(art.includes(t.id))cover.dataset.art=t.id
+    else {
+      // Stable sleeves stay attached to each record across searches and sorting.
+      let seed=0
+      for(const ch of t.id)seed=(seed*31+ch.codePointAt(0))>>>0
+      cover.dataset.art=art[seed%art.length]
+      cover.style.filter='hue-rotate('+((seed>>>8)%360)+'deg)'
+    }
     cover.setAttribute('aria-hidden','true')
     info.append(create('strong',t.title),create('span',t.artist,'byline'),create('small',[
       t.bpm?number(t.bpm)+' BPM':'Analyze on load',t.key,t.duration?fmt(t.duration):'',t.temporary?'Session only':''
     ].filter(Boolean).join(' · ')))
-    info.title=t.title+' · Details';info.setAttribute('aria-label','Details for '+t.title+' by '+t.artist)
-    bind(info,'click',()=>trackInfo(t));row.append(cover,info)
+    info.title=t.title+' · Load on idle deck'
+    info.setAttribute('aria-label','Load '+t.title+' by '+t.artist+' on idle deck')
+    const details=create('button','•••','track-details')
+    details.title=t.source==='local'?'Track details and removal':'Track details and credits'
+    details.setAttribute('aria-label',details.title+' for '+t.title)
+    details.setAttribute('aria-haspopup','dialog')
+    bind(details,'click',()=>trackInfo(t))
+    bind(row,'click',ev=>{
+      const button=ev.target.closest('button')
+      if(!button||button===info)return loadIdle(t)
+    })
+    row.append(cover,info,details)
     for(const id of ids) {
       const loading=decks[id].loading?.id===t.id,loaded=decks[id].track?.id===t.id
       const button=create('button',loading?'…':id,'load '+id.toLowerCase()+(loaded?' active':''))
@@ -764,10 +789,6 @@ function setup() {
   bind($('#settings'),'click',openPrefs);bind($('#meter'),'click',openPrefs)
   bind($('#credits'),'click',credits);bind($('#open-mix'),'click',takeDialog)
   bind($('#master'),'input',ev=>master(Number(ev.target.value)))
-  bind($('#split'),'change',()=>{
-    engine.splitCue($('#split').checked)
-    for(const id of ids){if(!$('#split').checked)engine.set(id,'cueMonitor',false);updateControls(id)}
-  })
   bind($('#zoom'),'change',()=>{
     zoom=Number($('#zoom').value);remember('zoom',zoom);resize()
   })
