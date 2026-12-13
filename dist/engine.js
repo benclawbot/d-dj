@@ -609,18 +609,11 @@ export class Engine {
     if(!d.buffer) return 'off'
     if(d.loading) return 'blocked'
     if(d.playing){this.pause(id);return 'off'}
-    const leadRunning=lead.buffer && lead.playing && lead.t<=this.ctx.currentTime
-    // An uncertain bar phase blocks auto-sync, not listening or manual mixing.
-    if(!d.gridReady || (leadRunning && (lead.loading || !lead.gridReady))){
-      this.play(id)
-      return 'manual'
-    }
-    if(!leadRunning){this.play(id);return 'off'}
-    const ratio=lead.bpm*lead.rate/d.bpm
-    if(!Number.isFinite(ratio) || ratio<.25 || ratio>4){this.play(id);return 'off'}
-    const mode=this.match(id,{quantum:4})
-    if(mode==='tempo')this.play(id)
-    return mode
+    if(!lead.playing){this.play(id);return 'off'}
+    if(lead.t>this.ctx.currentTime || lead.loading)return 'wait'
+    if(!d.gridReady || !lead.gridReady)return 'grid'
+    // The incoming Play action never falls back to an unsynced start.
+    return this.match(id,{quantum:4,requireBar:true})
   }
   _snap(d, t, step=1) {
     const size = step * 60/d.bpm
@@ -689,32 +682,39 @@ export class Engine {
     if(d.playing && d.t>this.ctx.currentTime) this.pause(id)
     d.sync='off'
   }
-  match(id,{quantum=4}={}) {
+  match(id,{quantum=4,requireBar=false}={}) {
     quantum=quantum===1?1:4
     const d=this.decks[id],lead=this.decks[other(id)],c=this.ctx
     if(!d.buffer || !lead.buffer) throw new Error('Load both decks to match.')
     if(d.loading || lead.loading || !d.gridReady || !lead.gridReady)
       throw new Error('Finish analysis and set Beat 1 on both decks first.')
     const now=c.currentTime, ratio=lead.bpm*lead.rate/d.bpm
-    if(ratio<.25 || ratio>4) throw new Error('Correct the beat grids before matching.')
+    if(!Number.isFinite(ratio) || ratio<.25 || ratio>4) {
+      if(requireBar)return 'range'
+      throw new Error('Correct the beat grids before matching.')
+    }
     if(lead.playing && lead.t>now) throw new Error('Wait for the other deck to start.')
+    const irregular = x => x.loop && (x.loop.beats % quantum !== 0 ||
+      Math.abs((x.loop.start-x.offset)*x.bpm/(60*quantum)-Math.round((x.loop.start-x.offset)*x.bpm/(60*quantum))) > .001)
+    const loopMismatch=irregular(d) || irregular(lead)
+    if(requireBar && loopMismatch)return 'loop'
+    const masterBeat=60/lead.bpm, leadPos=this._position(lead,now)
+    const phase=mod((leadPos-lead.offset)/masterBeat,quantum)
+    const outBeat=masterBeat/lead.rate
+    const wait=(quantum-phase)*outBeat
+    const delay=wait<.025 ? wait+quantum*outBeat : wait
+    if(requireBar && !lead.loop && leadPos+delay*lead.rate>=lead.buffer.duration)return 'ending'
     if (lead.sync!=='off') lead.sync='off'
     const pos=this._position(d,now)
     this._speed(d,ratio,now)
-    const irregular = x => x.loop && (x.loop.beats % quantum !== 0 ||
-      Math.abs((x.loop.start-x.offset)*x.bpm/(60*quantum)-Math.round((x.loop.start-x.offset)*x.bpm/(60*quantum))) > .001)
-    if (!lead.playing || irregular(d) || irregular(lead)) {
+    if (!lead.playing || loopMismatch) {
       if (d.playing && d.t>now) this.pause(id)
       d.sync='tempo'
       return 'tempo'
     }
-    const beat=60/d.bpm, masterBeat=60/lead.bpm
-    const phase=mod((this._position(lead,now)-lead.offset) / masterBeat,quantum)
+    const beat=60/d.bpm
     const own=(pos-d.offset)/beat
     if (!d.playing || d.t>now) {
-      const outBeat=masterBeat/lead.rate
-      const wait=(quantum-phase)*outBeat
-      const delay=wait<.025 ? wait+quantum*outBeat : wait
       // Snap the source cue to the requested beat/bar. Schedule on AudioContext
       // time so background UI delays cannot move the launch.
       const span=quantum*beat

@@ -41,16 +41,16 @@ test('pressing Play again cancels a queued launch',()=>{
  assert.equal(engine.state('B').playing,false);
  assert.equal(capture.length,2);
 });
-test('an uncertain incoming grid plays immediately at native speed, then syncs after Beat 1 is confirmed',()=>{
+test('an uncertain incoming grid stays silent, then syncs after Beat 1 is confirmed',()=>{
  const {clock,engine,capture}=setup({},{confidence:.11,gridReady:false});
  engine.toggleAutoPlay('A');clock.currentTime=1.21;
- assert.equal(engine.toggleAutoPlay('B'),'manual');
- assert.equal(engine.state('B').playing,true);
- assert.equal(engine.state('B').sync,'off');
- assert.deepEqual(capture.at(-1),{deck:'B',pos:0,when:1.21,rate:1});
+ assert.equal(engine.toggleAutoPlay('B'),'grid');
+ assert.equal(engine.state('B').playing,false);
+ assert.equal(engine.state('B').armed,false);
+ assert.equal(engine.state('B').rate,1);
+ assert.equal(capture.length,1);
  assert.equal(engine.state('A').playing,true);
  assert.throws(()=>engine.match('B'),/Beat 1/);
- engine.pause('B');
  engine.setGrid('B',128,.10);
  assert.equal(engine.toggleAutoPlay('B'),'armed');
  nearly(capture.at(-1).when,3);
@@ -85,12 +85,44 @@ test('a validated bar overrides a low prior tempo confidence in either deck',()=
  }
 });
 
-test('a confirmed track can also play if the already-playing deck has no confirmed bar',()=>{
+test('an uncertain solo deck can play but cannot lead a synced entry yet',()=>{
  const {clock,engine,capture}=setup({gridReady:false});
- assert.equal(engine.toggleAutoPlay('A'),'manual');
+ assert.equal(engine.toggleAutoPlay('A'),'off');
  clock.currentTime=1.46;
- assert.equal(engine.toggleAutoPlay('B'),'manual');
- assert.deepEqual(capture.at(-1),{deck:'B',pos:0,when:1.46,rate:1});
+ assert.equal(engine.toggleAutoPlay('B'),'grid');
+ assert.equal(capture.length,1);
  assert.equal(engine.state('B').sync,'off');
  assert.equal(engine.state('A').playing,true);
+});
+test('an irregular loop, out-of-range rate or ending lead never starts the incoming deck',()=>{
+ for(const [props,mode] of [
+  [{loop:{start:0,end:1,beats:2}},'loop'],
+  [{bpm:40,rate:.25},'range'],
+  [{buffer:{duration:1.9}},'ending']
+ ]){
+  const {clock,engine,capture}=setup(props);
+  engine.toggleAutoPlay('A');
+  clock.currentTime=1.3;
+  assert.equal(engine.toggleAutoPlay('B'),mode);
+  assert.equal(engine.state('B').playing,false);
+  assert.equal(engine.state('B').armed,false);
+  assert.equal(capture.length,1);
+ }
+});
+test('launch stays silent just before the next bar with the screenshot track tempos',()=>{
+ const {clock,engine,capture}=setup({bpm:140},{bpm:141,offset:.015,gridReady:false});
+ engine.toggleAutoPlay('A');
+ clock.currentTime=1.21;
+ assert.equal(engine.toggleAutoPlay('B'),'grid');
+ assert.equal(capture.length,1);
+ engine.setGrid('B',141,.015);
+ assert.equal(engine.toggleAutoPlay('B'),'armed');
+ const boundary=1+240/140;
+ nearly(capture.at(-1).when,boundary);
+ nearly(capture.at(-1).rate,140/141);
+ nearly(capture.at(-1).pos,.015);
+ clock.currentTime=boundary-.001;
+ assert.equal(engine.state('B').playing,false);
+ clock.currentTime=boundary;
+ assert.equal(engine.state('B').playing,true);
 });

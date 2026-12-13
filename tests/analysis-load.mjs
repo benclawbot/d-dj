@@ -91,7 +91,7 @@ test('review permits playback but not automatic sync; confirmed grid survives re
   const grid={bpm:130,offset:1.23,confidence:1}
   const state=await e.load('A',silent,grid)
   assert(!state.gridReady && !state.manualGrid)
-  assert.equal(e.toggleAutoPlay('A'),'manual')
+  assert.equal(e.toggleAutoPlay('A'),'off')
   assert(e.state('A').playing && e.state('A').sync==='off')
   e.toggleAutoPlay('A')
   assert(!e.state('A').playing)

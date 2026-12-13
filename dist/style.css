@@ -592,6 +592,9 @@ dialog::backdrop{background:#0d0d0ec9}
 /* One transport action starts, syncs, pauses, or cancels a queued entry. */
 .rail{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
 #station .rail .primary.queued{outline:2px dashed #19161a;outline-offset:-6px}
+.rail .queue-caption{display:none;white-space:nowrap;font-size:clamp(.64rem,2.7vw,.8rem);letter-spacing:.035em}
+#station .rail .primary.queued svg{display:none}
+#station .rail .primary.queued .queue-caption{display:inline}
 
 /* Load replaces only this deck's waveform; the other channel stays playable. */
 .lane{grid-template-columns:minmax(0,1fr)}

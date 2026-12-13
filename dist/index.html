@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-vinyl.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-vinyl-192.png">
-  <link rel="stylesheet" href="./style.css?v=10">
+  <link rel="stylesheet" href="./style.css?v=11">
 </head>
 <body>
 <main id="station" data-panel="mix">
@@ -83,9 +83,9 @@
     <label class="setting"><span>Protect playing decks</span><input type="checkbox" id="protect" checked></label>
     <div id="latest-mix" hidden><button class="ivory hardware" id="open-mix">Last recording</button></div>
     <details open><summary>Quick start</summary>
-      <p>In Library, tap a track to load the idle deck or choose A or B. If both are playing, pause one first. Each deck shows its own progress while D-DJ finds the beats and bars. Play unlocks when the grid is ready.</p>
+      <p>In Library, tap a track to load the idle deck or choose A or B. If both are playing, pause one first. Each deck shows its own progress while D-DJ finds the beats and bars. Play becomes available when analysis finishes.</p>
       <p>Press Play on A. Press Play on B to match tempo and launch on beat 1 of the next bar. Move the crossfader to blend.</p>
-      <p>If you see “Sync needs beat 1”, you can still play and mix manually. To enable sync, line up the first beat of a bar with the white playhead, check the BPM in Grid, and tap Set beat 1.</p>
+      <p>If you see “Sync needs beat 1”, the deck can play on its own but won’t launch over the other track until you confirm its grid. Line up the first beat of a bar with the white playhead, tap Set beat 1 in Grid, then press Play.</p>
       <p>Drag a large waveform to scrub, or tap its thin overview to jump. Drag knobs up or down. Double-tap a knob to reset it. Tap KILL under High, Mid or Low to silence that band. A red light shows it’s cut. Tap again to restore the knob’s setting.</p>
       <p>Set a cue in Pads, then use Cue to return and pause. Tap a numbered pad to save or recall its position. Hold it to erase. Grid lets you fix estimated BPM and downbeats. Tempo changes also change pitch.</p>
       <p>MP3 imports stay in this browser. Keep your original files: clearing site data or running out of storage can remove local copies. Tap ••• beside a track for credits or to remove an import.</p>
@@ -100,6 +100,6 @@
 </dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>D-DJ requires JavaScript and Web Audio.</noscript>
-<script type="module" src="./app.js?v=10"></script>
+<script type="module" src="./app.js?v=11"></script>
 </body>
 </html>

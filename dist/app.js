@@ -1,4 +1,4 @@
-import { Engine } from './engine.js?v=10'
+import { Engine } from './engine.js?v=11'
 import { library } from './library.js'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
@@ -99,7 +99,7 @@ function build(id) {
     </div>`)
   const rail = append('#transport','rail',`
     <button class="cue" data-action="cue" aria-label="Cue deck ${id}">CUE</button>
-    <button class="primary" data-action="play" disabled aria-label="Play deck ${id}">${playSvg}</button>`)
+    <button class="primary" data-action="play" disabled aria-label="Play deck ${id}">${playSvg}<span class="queue-caption" aria-hidden="true">NEXT BAR</span></button>`)
   const mix = append('#mix','channel',`
     ${rotary('trim','Trim')}${rotary('high','High')}${rotary('mid','Mid')}${rotary('low','Low')}${rotary('filter','Filter')}
     <div class="mute">${action('mute','MUTE','Mute')}</div>
@@ -269,10 +269,15 @@ function action(id,cmd,btn) {
   switch(cmd){
     case 'play':{
       const mode=engine.toggleAutoPlay(id)
-      if(mode==='manual'){
+      if(mode==='grid'){
         const unresolved=s.gridReady?other(id):id
-        toast(`${id} · Playing without sync. Set beat 1 on deck ${unresolved} to enable sync.`)
-      } else if(mode==='tempo')toast(`${id} · Tempo matched. Use whole-bar loops for bar alignment.`)
+        choosePanel('grid')
+        toast(`Set beat 1 on deck ${unresolved}, then press Play on ${id} to start on the next bar.`,5200)
+      } else if(mode==='armed')toast(`${id} · Queued for the next bar`,1800)
+      else if(mode==='loop')toast('Exit the off-bar loop, then press Play again.')
+      else if(mode==='range')toast('The decks are too far apart in tempo to sync.')
+      else if(mode==='ending')toast('The playing track ends before its next bar.')
+      else if(mode==='wait')toast('Wait for the other deck to start.')
       break
     }
     case 'cue':engine.cue(id);break
@@ -600,7 +605,7 @@ function render(id,s) {
       d.play.setAttribute('aria-label',(s.armed?'Cancel queued launch on':running?'Pause':'Play')+' deck '+id)
       press(d.play,running)
       d.play.classList.toggle('queued',s.armed)
-      if(!d.play.disabled)d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':s.gridReady?'Play deck; sync when both decks have a confirmed grid.':'Play without sync; set beat 1 in Grid to enable sync.')
+      if(!d.play.disabled)d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':'Play solo, or launch on the next bar when the other deck is playing.')
       d.mode=s.sync;d.wasPlaying=s.playing;d.wasArmed=s.armed;d.rateLast=s.rate
     }
     const beat=s.loaded && s.gridReady?Math.floor((s.position-s.offset)*s.bpm/60+.00001):-1
@@ -688,7 +693,7 @@ function trackInfo(track) {
     content.push(remove)
   } else {
     if(track.credit)content.push(create('p',track.credit))
-    if(track.gridStatus==='tempo-only')content.push(create('p','D-DJ checks the downbeat when you load this track. You can listen and mix manually if sync needs a beat 1 correction.'))
+    if(track.gridStatus==='tempo-only')content.push(create('p','D-DJ checks the downbeat when you load this track. You can listen on its own. To bring it in on the next bar, set beat 1 if prompted.'))
     if(track.sourceUrl)content.push(link('Artist & source',track.sourceUrl))
     if(track.licenseUrl)content.push(link(track.license||'License',track.licenseUrl))
     if(track.downloadUrl)content.push(link('Original recording',track.downloadUrl))
@@ -750,7 +755,7 @@ async function loadTrack(id,track,{startup=false}={}) {
     d.loop=4;d.taps=[];d.cache=null;d.tiles=null
     const state=engine.state(id)
     if(!state.manualGrid)library.update(track,state).catch(report)
-    if(!state.gridReady && !startup)toast(`${id} · Ready to play. For sync, line up beat 1 and choose Grid → Set beat 1.`,5200)
+    if(!state.gridReady && !startup)toast(`${id} · Ready to play solo. For next-bar sync, line up beat 1 in Grid.`,5200)
     else if(!startup)toast(`${id} · ${track.title}`)
     if(!startup && !desktop.matches && station.dataset.panel==='crate')
       choosePanel('mix')
