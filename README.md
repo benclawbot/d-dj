@@ -9,13 +9,13 @@
 ## Your first mix
 
 1. In **Library**, tap a track to load the idle deck, or tap **A** or **B** to choose the deck. Tap **•••** for credits or to remove an import. Use **+ MP3** to select your own MP3s from Files or your desktop.
-2. Play Deck A, then press **Play** on Deck B. It matches the running deck and comes in on its next beat when both grids are reliable. Tracks with uncertain grids match tempo only; set Beat 1 in Grid for beat alignment.
+2. Play Deck A, then press **Play** on Deck B. It matches the running deck and comes in on beat 1 of its next bar. Tracks with an estimated downbeat may need a manual correction in Grid; tracks without a usable grid match tempo only.
 3. Bring B into the mix with the channel EQ, filter and crossfader. Use cues, loops and effects to shape the transition.
 
 ## The console
 
 - **Phase bridge:** two audio-derived waveforms, shared playhead, numbered bars, cue markers, and a seekable overview.
-- **Deck controls:** play, cue, eight hot cues, beat jump, quantized loops, manual tempo and downbeat correction. Play can queue the incoming track for the next beat.
+- **Deck controls:** play, cue, eight hot cues, beat jump, quantized loops, manual tempo and downbeat correction. Play can queue the incoming track for the next bar.
 - **Mixer:** trim, dedicated High, Mid and Low KILL buttons with red indicators, bipolar filter, channel and master levels, per-channel mute and an equal-power crossfader.
 - **Effects:** echo, ping-pong delay, reverb, flanger, phaser, gate, bit crush and roll, with beat division and wet/dry controls.
 - **Recording:** export the stereo master as MP3. Local music remains on the device, and the installable shell does not cache the web playlist’s audio for offline listening.

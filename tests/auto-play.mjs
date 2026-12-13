@@ -21,17 +21,17 @@ test('first deck starts immediately without changing its speed',()=>{
  assert.equal(engine.toggleAutoPlay('A'),'off');
  assert.deepEqual(capture,[{deck:'A',pos:0,when:1,rate:1}]);
 });
-test('incoming Play schedules the next beat, not the next bar',()=>{
+test('incoming Play matches tempo and schedules beat 1 of the next bar',()=>{
  const {clock,engine,capture}=setup();
  engine.toggleAutoPlay('A');
  clock.currentTime=1.21;
  assert.equal(engine.toggleAutoPlay('B'),'armed');
- nearly(capture.at(-1).when,1.5);
+ nearly(capture.at(-1).when,3);
  nearly(capture.at(-1).pos,.10);
  nearly(capture.at(-1).rate,120/128);
- clock.currentTime=1.5001;
+ clock.currentTime=3.0001;
  assert.equal(engine.state('B').sync,'locked');
- nearly((engine.state('B').position-.10)*128,(engine.state('A').position-.5)*120);
+ nearly((engine.state('B').position-.10)*128,(engine.state('A').position-2)*120);
 });
 test('pressing Play again cancels a queued launch',()=>{
  const {clock,engine,capture}=setup();engine.toggleAutoPlay('A');clock.currentTime=1.21;
@@ -49,17 +49,31 @@ test('uncertain grid matches tempo and plays instead of waiting indefinitely',()
  nearly(capture.at(-1).when,1.21);
  nearly(capture.at(-1).rate,120/128);
 });
-test('changing leader tempo re-arms the incoming deck on a beat, not a bar',()=>{
+test('changing leader tempo re-arms the incoming deck on the next bar',()=>{
  const {clock,engine,capture}=setup();engine.toggleAutoPlay('A');clock.currentTime=1.21;
  engine.toggleAutoPlay('B');clock.currentTime=1.25;
  engine.setRate('A',1.1);
- nearly(capture.at(-1).when,1.25+.25/1.1);
+ nearly(capture.at(-1).when,1.25+1.75/1.1);
  nearly(capture.at(-1).rate,132/128);
 });
 test('reverse direction and a negative grid origin still start on a valid beat',()=>{
  const {clock,engine,capture}=setup({offset:-.10});
  engine.toggleAutoPlay('B');clock.currentTime=1.2;
  assert.equal(engine.toggleAutoPlay('A'),'armed');
- nearly(capture.at(-1).when,1+.10+60/128);
- nearly(capture.at(-1).pos,.4);
+ nearly(capture.at(-1).when,1+.10+240/128);
+ nearly(capture.at(-1).pos,1.9);
+});
+
+test('crate estimates still align displayed bar starts in either deck',()=>{
+ for(const id of ['A','B']){
+  const lead=id==='A'?'B':'A';
+  const low={confidence:.11,metadata:{gridStatus:'tempo-only'}};
+  const {clock,engine,capture}=setup(lead==='A'?low:{},lead==='B'?low:{});
+  engine.toggleAutoPlay(lead);clock.currentTime=1.33;
+  assert.equal(engine.toggleAutoPlay(id),'estimated-armed');
+  const event=capture.at(-1);const leadD=engine.decks[lead],newD=engine.decks[id];
+  nearly((event.when-1-leadD.offset)*leadD.bpm/240,1);
+  const sourceBar=(event.pos-newD.offset)*newD.bpm/240;
+  nearly(sourceBar,Math.round(sourceBar));
+ }
 });

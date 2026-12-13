@@ -255,7 +255,8 @@ function action(id,cmd,btn) {
   switch(cmd){
     case 'play':{
       const mode=engine.toggleAutoPlay(id)
-      if(mode==='tempo')toast(`${id} · Tempo matched. Set Beat 1 in Grid for beat alignment.`)
+      if(mode==='tempo')toast(`${id} · Tempo matched. Set Beat 1 in Grid for bar alignment.`)
+      else if(mode==='estimated-armed')toast(`${id} · Queued for next bar using an estimated downbeat.`)
       break
     }
     case 'cue':engine.cue(id);break
@@ -499,7 +500,7 @@ function render(id) {
       d.play.setAttribute('aria-label',(s.armed?'Cancel queued launch on':running?'Pause':'Play')+' deck '+id)
       press(d.play,running)
       d.play.classList.toggle('queued',s.armed)
-      d.play.title=s.armed?'Queued for the next beat. Press to cancel.':(running?'Pause deck':'Play deck; sync automatically if the other deck is running.')
+      d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':'Play deck; sync automatically if the other deck is running.')
       d.mode=s.sync;d.wasPlaying=s.playing;d.wasArmed=s.armed;d.rateLast=s.rate
     }
     const beat=s.loaded?Math.max(0,Math.floor((s.position-s.offset)*s.bpm/60+.00001)):0
@@ -570,7 +571,7 @@ function trackInfo(track) {
     content.push(remove)
   } else {
     if(track.credit)content.push(create('p',track.credit))
-    if(track.gridStatus==='tempo-only')content.push(create('p','Play matches tempo only on this track until you set Beat 1 in Grid.'))
+    if(track.gridStatus==='tempo-only')content.push(create('p','Bar sync uses an estimated downbeat on this track. If it sounds off, set Beat 1 in Grid.'))
     if(track.sourceUrl)content.push(link('Artist & source',track.sourceUrl))
     if(track.licenseUrl)content.push(link(track.license||'License',track.licenseUrl))
     if(track.downloadUrl)content.push(link('Original recording',track.downloadUrl))
@@ -598,7 +599,7 @@ function titleFor(id) {
   d.dirty=true
 }
 // Read transport state at the tap, not when the list was last rendered.
-// Automatic loads never interrupt a live channel or a queued beat launch.
+// Automatic loads never interrupt a live channel or a queued bar launch.
 function loadIdle(track) {
   const states=[nextDeck,other(nextDeck)].map(id=>({id,...engine.state(id)}))
   const idle=states.filter(s=>!s.playing&&!s.armed&&!s.loading&&!decks[s.id].loading)

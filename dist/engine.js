@@ -418,9 +418,10 @@ export class Engine {
     if(!lead.buffer || !lead.playing || lead.t>this.ctx.currentTime){this.play(id);return 'off'}
     const ratio=lead.bpm*lead.rate/d.bpm
     if(!Number.isFinite(ratio) || ratio<.25 || ratio>4){this.play(id);return 'off'}
-    const mode=this.match(id,{quantum:1})
+    const estimate=[d,lead].some(x=>x.confidence<.13 && x.metadata?.gridStatus==='tempo-only')
+    const mode=this.match(id,{quantum:4,allowEstimated:estimate})
     if(mode==='tempo')this.play(id)
-    return mode
+    return mode==='armed' && estimate ? 'estimated-armed' : mode
   }
   _snap(d, t, step=1) {
     const size = step * 60/d.bpm
@@ -474,7 +475,7 @@ export class Engine {
     // Already-playing decks keep their shared phase while both rates change.
     if (f.sync==='locked') {
       const ratio=d.bpm*d.rate/f.bpm
-      if (f.t>this.ctx.currentTime) this.match(f.id,{quantum:f.launchQuantum||4})
+      if (f.t>this.ctx.currentTime) this.match(f.id,{quantum:f.launchQuantum||4,allowEstimated:f.allowEstimatedGrid})
       else if (ratio>=.25 && ratio<=4) this._speed(f,ratio,now)
       else f.sync='off'
     }
@@ -484,7 +485,7 @@ export class Engine {
     if(d.playing && d.t>this.ctx.currentTime) this.pause(id)
     d.sync='off'
   }
-  match(id,{quantum=4}={}) {
+  match(id,{quantum=4,allowEstimated=false}={}) {
     quantum=quantum===1?1:4
     const d=this.decks[id],lead=this.decks[other(id)],c=this.ctx
     if(!d.buffer || !lead.buffer) throw new Error('Load both decks to match.')
@@ -496,7 +497,8 @@ export class Engine {
     this._speed(d,ratio,now)
     const irregular = x => x.loop && (x.loop.beats % quantum !== 0 ||
       Math.abs((x.loop.start-x.offset)*x.bpm/(60*quantum)-Math.round((x.loop.start-x.offset)*x.bpm/(60*quantum))) > .001)
-    if (!lead.playing || d.confidence<.13 || lead.confidence<.13 || irregular(d) || irregular(lead)) {
+    const usable = x => x.confidence>=.13 || (allowEstimated && x.metadata?.gridStatus==='tempo-only')
+    if (!lead.playing || !usable(d) || !usable(lead) || irregular(d) || irregular(lead)) {
       if (d.playing && d.t>now) this.pause(id)
       d.sync='tempo'
       return 'tempo'
@@ -523,7 +525,7 @@ export class Engine {
       if(d.loop) target=d.loop.start+mod(target-d.loop.start,d.loop.end-d.loop.start)
       this._start(d,target,now)
     }
-    d.sync='locked';d.launchQuantum=quantum
+    d.sync='locked';d.launchQuantum=quantum;d.allowEstimatedGrid=allowEstimated
     return this.state(id).sync
   }
   jump(id,beats) {
