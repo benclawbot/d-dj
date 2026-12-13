@@ -635,3 +635,8 @@ dialog::backdrop{background:#0d0d0ec9}
 .saved-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}
 .prep-meter{display:grid;grid-template-columns:1fr auto;gap:.35rem .75rem;align-items:center}
 .prep-meter progress{min-width:0;width:100%;accent-color:#ac4230}
+
+.grid-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.grid-tools output,.grid-tools button:first-of-type,.grid-tools button:last-of-type{grid-column:1/-1}
+.grid-tools output{font:700 .84rem var(--mono);min-width:0;color:var(--a)}
+.grid-tools button{min-width:0;width:100%}

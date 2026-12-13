@@ -111,3 +111,33 @@ test('Transport shortcuts work after a knob or fader drag, not while editing BPM
     keyCommand({key:'l',target:{matches}})
   assert.deepEqual(clicks,['B','B'])
 })
+
+test('grid audition accents beat one, uses the deck clock and cancels its scheduled clicks',()=>{
+  const tones=[],last={position:.48,playing:true,armed:false,loading:false,bpm:120,rate:1}
+  const output={},clock={
+    state:'running',currentTime:1,destination:output,
+    createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},
+      connect(node){assert.equal(node,output)},disconnect(){}}),
+    createOscillator:()=>{
+      const osc={frequency:{},times:[],connect(){},disconnect(){osc.disconnected=true},
+        start(at){osc.startAt=at},stop(at){osc.times.push(at)}}
+      tones.push(osc);return osc
+    }
+  }
+  let poll,stopped=false
+  const sandbox={Engine:class{constructor(){return {ctx:clock,state:()=>({...last})}}},
+    document:{hidden:false,querySelector:()=>null},navigator:{},matchMedia:()=>({matches:false}),
+    setInterval:cb=>{poll=cb;return 1},clearInterval:()=>{stopped=true}}
+  runInNewContext(src+'\nObject.assign(globalThis,{gridClick})',sandbox)
+  const cancel=sandbox.gridClick('A',()=>0,()=>{})
+  assert.equal(tones.length,1)
+  assert.equal(tones[0].frequency.value,925)
+  assert(Math.abs(tones[0].startAt-1.02)<1e-10)
+  poll();assert.equal(tones.length,1,'duplicate click scheduled')
+  last.position=1.96;clock.currentTime=2.48
+  poll()
+  assert.equal(tones[1].frequency.value,1460)
+  assert(Math.abs(tones[1].startAt-2.52)<1e-10)
+  cancel()
+  assert(stopped && tones.every(o=>o.disconnected))
+})

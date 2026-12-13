@@ -11,7 +11,7 @@
     "id": "bang",
     "url": "music/bang.mp3",
     "duration": 137.142857,
-    "offset": 0.18959,
+    "offset": 0,
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
     "credit": "Bang by Darksider (ARG) · Proper Sequences · CC BY 4.0 · D-DJ excerpt, gain adjusted, edge fades and MP3 encoding.",
@@ -19,8 +19,8 @@
     "gainDb": -6.4,
     "sourceSha256": "e6b473172c21100c696ffc97a3b67c34b6aeffc4070ea5fc5555c8eca92005a1",
     "sha256": "41600f3da88ee440ab343a0665271372fc6a438eb494b35a25eb4b9a336b119b",
-    "confidence": 0.348,
-    "gridStatus": "kick-checked"
+    "confidence": 1,
+    "gridStatus": "bar-checked"
   },
   {
     "artist": "Darksider (ARG)",

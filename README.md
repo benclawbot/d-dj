@@ -25,7 +25,7 @@
 
 **Shape transitions:** **Settings → Launch timing** offers Next bar (default), 8 bars, or 16 bars, measured from the confirmed beat grid. This is a beat-based phrase length, not automatic drop detection. Optional **Auto-gain** normalizes channel levels without moving the trim knobs. **Grid → Key lock** keeps pitch independent of tempo where AudioWorklet is available and is off when a new track loads.
 
-BPM, beat positions and downbeats are analyzed separately on load. Imported MP3s and repeated loops can have ambiguous downbeats; correct those in **Grid**. Play waits for analysis. When the other deck is playing, Play waits for a valid next-bar launch instead of falling back to unsynced playback.
+BPM, kick timing, and the first beat of a bar are estimated separately on load. A fine-resolution onset pass refines the beat timing and a separate timbre-change pass checks the bar phase. This is still a fixed-tempo 4/4 grid, not a variable-tempo timeline. Imported MP3s and repeating loops can have ambiguous downbeats. Use **Grid → Grid tools** to hear accented clicks over the playing deck, move beat 1 by one beat without changing BPM, or nudge the entire grid by 5 ms. Save only when it sounds right. Play waits for analysis. When the other deck is playing, Play waits for a valid next-bar launch instead of falling back to unsynced playback.
 
 ## Local music and credits
 
@@ -50,6 +50,8 @@ Then visit `http://localhost:8080/`. Start audio with a tap or click. Mobile sys
 node tests/release-check.mjs
 node --test tests/library.test.mjs
 ```
+
+For catalog testing with FFmpeg, run `node tests/downbeat-catalog.mjs --all`. To score against timestamps you marked by ear, pass a JSON file keyed by track ID (`{ "bang": { "beats": [0, 0.42857], "downbeats": [0] } }`) to `node tests/evaluate-mapping.mjs marks.json`. It reports ordinary beat and bar-start timing separately; agreement with another model is not ground truth.
 
 The [library test notes](tests/README-library.md) give the optional IndexedDB and genuine MP3 fixture setup. For the optional native playback and DSP checks, follow the dependency note in `tests/audio.mjs`.
 

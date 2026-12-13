@@ -1,7 +1,7 @@
-import { Engine } from './engine.js?v=13'
-import { library } from './library.js?v=13'
-import { prep as preparation } from './preparation.js?v=13'
-import { mountCrates } from './crates.js?v=13'
+import { Engine } from './engine.js?v=14'
+import { library } from './library.js?v=14'
+import { prep as preparation } from './preparation.js?v=14'
+import { mountCrates } from './crates.js?v=14'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -138,7 +138,7 @@ function build(id) {
     <div class="unit-row">${action('back','−','Nudge 15 milliseconds back')}<span>Nudge</span>${action('forward','+','Nudge 15 milliseconds forward')}</div>
     <div class="unit-row origin"><input type="number" step=".01" min="35" max="320" inputmode="decimal" aria-label="Deck ${id} grid BPM" placeholder="BPM">${action('tap','Tap BPM')}</div>
     <div class="unit-row">${action('halfgrid','½ BPM','Halve beatgrid BPM')}${action('doublegrid','2× BPM','Double beatgrid BPM')}${action('keylock','Key lock','Key lock','key-switch')}</div>
-    <div class="unit-row">${action('origin','Set beat 1','Set first beat here')}${action('quant','Snap','Quantize loops and cues')}</div>`)
+    <div class="unit-row">${action('origin','Set beat 1','Set first beat here')}${action('gridtools','Grid tools','Fine tune beat grid')}</div>`)
   const d = decks[id] = {lane,rail,mix,pads,fx,grid,track:null,request:0,loading:null,loop:4,taps:[],kills:{}, wave:$('.wave',lane),mini:$('.mini',lane),
     title:$('.title',lane),artist:$('.track-artist',lane),elapsed:$('.elapsed',lane),remain:$('.remain',lane),bpm:$('.bpm span',lane),
     analysis:$('.analysis',lane),progress:$('progress',lane),stage:$('.analysis-stage',lane),pct:$('.analysis-percent',lane),
@@ -358,6 +358,7 @@ function action(id,cmd,btn) {
     case 'saved':showSaved(id);return
     case 'keylock':return toggleKeyLock(id)
     case 'halfgrid':case 'doublegrid':fixGrid(id,s.bpm*(cmd==='halfgrid'?.5:2),s.offset);break
+    case 'gridtools':showGridTools(id);return
     case 'origin':fixGrid(id,s.bpm,s.position,true);toast(`${id} · Beat 1 set at the playhead`);break
   }
   updateControls(id);updateControls(other(id))
@@ -773,6 +774,88 @@ async function toggleKeyLock(id) {
   } catch(error){report(error)}
   finally{updateControls(id)}
 }
+// Audition follows the existing transport, without entering the master mix
+// or recording. It is off by default and stops when the grid sheet closes.
+function gridClick(id,draft,done) {
+  const ctx=engine.ctx
+  const voices=new Set()
+  let last=-Infinity, interval
+  const stop=()=>{
+    clearInterval(interval)
+    for(const osc of voices){try{osc.stop()}catch{};osc.disconnect()}
+    voices.clear()
+  }
+  const tick=()=>{
+    const s=engine.state(id)
+    if(document.hidden||!s.playing||s.armed||s.loading||ctx?.state!=='running'){
+      stop();done();return
+    }
+    const now=ctx.currentTime,period=60/s.bpm
+    const from=Math.ceil((s.position-draft())/period+.002)
+    const at=now+(draft()+from*period-s.position)/s.rate
+    if(at>now+.095 || at<now || at<=last+.022)return
+    const voice=ctx.createOscillator(),amp=ctx.createGain(),accent=from%4===0
+    voice.frequency.value=accent?1460:925
+    amp.gain.setValueAtTime(0,at);amp.gain.linearRampToValueAtTime(accent?.042:.026,at+.002)
+    amp.gain.exponentialRampToValueAtTime(.0001,at+.045)
+    voice.connect(amp);amp.connect(ctx.destination)
+    voices.add(voice)
+    voice.onended=()=>{voices.delete(voice);voice.disconnect();amp.disconnect()}
+    voice.start(at);voice.stop(at+.048);last=at
+  }
+  interval=setInterval(tick,24)
+  tick()
+  return stop
+}
+function showGridTools(id) {
+  const d=decks[id],s=engine.state(id),track=d.track
+  if(!track||!s.loaded)return
+  let anchor=s.offset,stopClick=null
+  const period=60/s.bpm
+  const tools=create('div','','grid-tools')
+  const read=create('output')
+  read.setAttribute('aria-live','polite')
+  const sameTrack=()=>d.track===track && !d.loading
+  const refresh=()=>put(read,`Beat 1 at ${anchor.toFixed(3)} s · ${number(s.bpm)} BPM`)
+  const stop=()=>{stopClick?.();stopClick=null;put(click,'Hear grid clicks');press(click,false)}
+  const button=(text,fn,aria)=>{
+    const b=create('button',text,'hardware');b.type='button'
+    if(aria)b.setAttribute('aria-label',aria)
+    bind(b,'click',fn);return b
+  }
+  const startClick=()=>{
+    if(!sameTrack()||!engine.state(id).playing||engine.ctx?.state!=='running'){
+      return toast('Start this deck, then open Grid tools to hear the clicks.')
+    }
+    put(click,'Stop grid clicks');press(click,true)
+    stopClick=gridClick(id,()=>anchor,()=>{
+      stopClick=null;put(click,'Hear grid clicks');press(click,false)
+    })
+  }
+  const change=next=>{
+    const wasClicking=!!stopClick
+    stop()
+    anchor=clamp(next,-4*period,Math.max(0,s.duration-.002));refresh()
+    if(wasClicking)startClick()
+  }
+  const click=button('Hear grid clicks',()=>stopClick?stop():startClick())
+  press(click,false)
+  tools.append(read,button('Beat 1 at playhead',()=>{
+    if(sameTrack())change(engine.state(id).position)
+  }),button('Beat 1 earlier',()=>change(anchor-period),'Mark the previous beat as beat 1'),
+  button('Beat 1 later',()=>change(anchor+period),'Mark the next beat as beat 1'),
+  button('−5 ms',()=>change(anchor-.005),'Shift the entire grid 5 milliseconds earlier'),
+  button('+5 ms',()=>change(anchor+.005),'Shift the entire grid 5 milliseconds later'),
+  click,button('Save grid',()=>{
+    if(!sameTrack())return
+    fixGrid(id,s.bpm,anchor,true);$('#sheet').close()
+    toast(`${id} · Beat grid saved on this device.`)
+  }))
+  refresh()
+  openSheet(`${id} · Fine tune beat grid`,create('p','If the kicks line up but the bar is wrong, move beat 1 by a beat. If the clicks are slightly early or late, shift the whole grid by 5 ms.'),tools)
+  $('#sheet').addEventListener('close',stop,{once:true})
+}
+
 function showSaved(id) {
   const d=decks[id],s=engine.state(id),track=d.track
   if(!track||!prep)return

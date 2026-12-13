@@ -1,6 +1,8 @@
 // D-DJ audio engine. Transport and effects run on the audio clock, never a UI timer.
 // Distances on the waveform are source seconds. BPM is always the native grid BPM.
-import { analyzeDownbeat } from './downbeat.js'
+import { analyzeDownbeat } from './downbeat.js?v=14'
+import { createBeatTiming } from './beat-timing.js?v=14'
+import { mapBarOrigin } from './bar-mapping.js?v=14'
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const mod = (n, m) => ((n % m) + m) % m
@@ -20,6 +22,7 @@ const minBpm = 35
 export function createScanner({sampleRate:s, length:len}) {
   const step = Math.max(1, Math.round(s / 200)), fps = s / step
   const frames = Math.ceil(len / step)
+  const timing=createBeatTiming({sampleRate:s,length:len})
   const peaks = new Float32Array(frames), peaksLow = new Float32Array(frames)
   const peaksHigh = new Float32Array(frames), attacks = new Float32Array(frames)
   const peaksKick = new Float32Array(frames), lfCoeff = 1 - Math.exp(-tau * 330 / s)
@@ -30,6 +33,7 @@ export function createScanner({sampleRate:s, length:len}) {
   let power = 0, samples = 0
   const levels = []
   function scan(l, r = l, count = l.length) {
+    timing.scan(l,r,count)
     for (let i0 = 0; i0 < count; i0 += step, block++) {
       const end = Math.min(count, i0 + step)
       let peak = 0, hi = 0, bass = 0, kick = 0, total = 0, treble = 0
@@ -71,7 +75,7 @@ export function createScanner({sampleRate:s, length:len}) {
     const typical = levels[Math.floor(levels.length*.75)]
     const autoGainTargetDb = typical && valid(max) && max>0
       ? clamp(Math.min(-14-10*Math.log10(typical), -1-20*Math.log10(max)), -24, 6) : null
-    return analyzeFeatures({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, max, autoGainTargetDb, duration:len/s},
+    return analyzeFeatures({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, max, autoGainTargetDb,timing,duration:len/s},
       hints, alive, progress, background)
   }
   return {scan, finish, step}
@@ -239,13 +243,32 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
   if (!alive()) throw new Error('Loading superseded')
   if (trustedBeat && explicit && hints.offset != null && valid(+hints.offset))
     offset = clamp(+hints.offset, -4 * period, duration)
-  const bar = checkedBar ? {offset:mod(+hints.offset,4*period),downbeatConfidence:1,needsReview:false}
-    : analyzeDownbeat({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, bpm, offset, trustedBeat})
+  const bands={peaks,peaksLow,peaksHigh,peaksKick,attacks,fps,bpm}
+  let bar = manualGrid || checkedBar ? {
+    offset:manualGrid ? +hints.offset : mod(+hints.offset,4*period),downbeatConfidence:1,needsReview:false
+  } : analyzeDownbeat({...bands,offset,trustedBeat})
   const enough = times.length >= 8 && max >= .0001
+  if (!manualGrid && !checkedBar && enough && valid(bar.offset)) {
+    const fine=features.timing.refine({bpm,offset:bar.offset,trustedBeat})
+    if(fine.applied)bar={...bar,offset:fine.offset}
+    const second=mapBarOrigin({...bands,offset:bar.offset})
+    if(second.accepted) {
+      const same=Math.abs(mod(second.offset-bar.offset+2*period,4*period)-2*period)<period*.25
+      if(same && bar.beatConfidence>=.32 && second.confidence>=.48 && bar.downbeatConfidence>=.14) {
+        // Independent arrangement evidence can confirm a weak agreeing vote.
+        bar={...bar,needsReview:false,downbeatConfidence:Math.max(bar.downbeatConfidence,second.confidence)}
+      } else if(!same && bar.needsReview && second.confidence>=.55) {
+        // Offer the stronger candidate for audition, without green-lighting sync.
+        bar={...bar,offset:second.offset}
+      } else if(!same && second.confidence>=.72 && bar.downbeatConfidence<.40) {
+        bar={...bar,needsReview:true}
+      }
+    }
+  }
   const gridReady = manualGrid || (enough && !bar.needsReview && valid(bar.offset) && bar.offset < duration)
   const gridStatus = manualGrid ? 'manual' : gridReady ? 'ready' : 'review'
   if (manualGrid) offset = +hints.offset
-  else if (enough && valid(bar.offset)) offset = bar.offset
+  else if (enough && valid(bar.offset)) offset=bar.offset
   if (!enough) confidence = 0
   else if (trustedBeat && valid(hints.confidence)) confidence = clamp(hints.confidence, 0, 1)
   return {peaks, peaksLow, peaksHigh, bpm, offset, gridReady, manualGrid, gridStatus,
@@ -258,7 +281,7 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
 // A chunk is at most 1024 5ms frames (~1.73 MiB stereo at 44.1 kHz).
 function scanInWorker(audio, meta, signal, progress) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./analysis-worker.js?v=13',import.meta.url), {type:'module'})
+    const worker = new Worker(new URL('./analysis-worker.js?v=14',import.meta.url), {type:'module'})
     const {sampleRate, length, numberOfChannels} = audio
     const {bpm, offset, manualGrid, gridStatus, confidence} = meta
     const hints = {bpm, offset, manualGrid, gridStatus, confidence}

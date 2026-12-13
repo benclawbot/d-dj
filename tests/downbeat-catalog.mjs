@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { createScanner } from '../dist/engine.js'
 
 const catalog = JSON.parse(readFileSync(new URL('../dist/playlist.json',import.meta.url),'utf8'))
-const examples = ['perseverance','wheres-the-milk','saint-nicholas-acid']
+const examples = ['bang','perseverance','wheres-the-milk','saint-nicholas-acid']
 function decode(track,sampleRate) {
   const raw = execFileSync('ffmpeg',['-v','error','-i',fileURLToPath(new URL('../dist/'+track.url,import.meta.url)),
     '-ar',String(sampleRate),'-ac','2','-f','f32le','-'],{maxBuffer:128*1024*1024})
@@ -48,9 +48,9 @@ for (const t of catalog) {
     const delayErr = distance(native.offset,delayed.offset-.113,4*beat)
     const rateErr = distance(native.offset,other.offset,4*beat)
     const cropErr = distance(native.offset,cropped.offset+beat,4*beat)
-    if(t.id==='saint-nicholas-acid') {
-      // Repeated arrangement changes at excerpt beats 64 and 192 mark
-      // bar starts; independent broadband onset median at phase 0±2 ms.
+    if(t.id==='saint-nicholas-acid'||t.id==='bang') {
+      // Repeated 4/4 arrangement boundaries and independent broadband
+      // attacks support phase 0, not the delayed low-bass peaks.
       assert.equal(native.offset,0)
       assert.equal(t.gridStatus,'bar-checked')
     }

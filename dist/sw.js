@@ -1,10 +1,10 @@
 // Cache the instrument only, never user-selected audio or arbitrary requests.
 // Use a new version when changing the app shell; existing mixing sessions keep
 // their current worker until the last tab closes.
-const CACHE = 'd-dj-shell-v13';
+const CACHE = 'd-dj-shell-v14';
 const ROOT = new URL('./',self.location.href);
 const ASSETS = [
-  'index.html', 'style.css', 'app.js', 'engine.js', 'library.js', 'analysis-worker.js', 'downbeat.js',
+  'index.html', 'style.css', 'app.js', 'engine.js', 'library.js', 'analysis-worker.js', 'downbeat.js', 'bar-mapping.js', 'beat-timing.js',
   'playlist.json', 'manifest.webmanifest', 'icon-vinyl.svg', 'icon-vinyl-192.png', 'icon-vinyl-512.png',
   'type/DMSans.woff', 'type/DMMono_400Regular.woff2',
   'preparation.js', 'crates.js', 'crates.css', 'key-lock.js',
