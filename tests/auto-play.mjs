@@ -12,8 +12,8 @@ function setup(a={},b={}) {
     d.pos=pos;d.t=when;d.playing=true;
     capture.push({deck:d.id,pos,when,rate:d.rate});
   };
-  Object.assign(engine.decks.A,{buffer:{duration:90},bpm:120,offset:0,confidence:.8},a);
-  Object.assign(engine.decks.B,{buffer:{duration:90},bpm:128,offset:.10,confidence:.8},b);
+  Object.assign(engine.decks.A,{buffer:{duration:90},gridReady:true,bpm:120,offset:0,confidence:.8},a);
+  Object.assign(engine.decks.B,{buffer:{duration:90},gridReady:true,bpm:128,offset:.10,confidence:.8},b);
   return {clock,engine,capture};
 }
 test('first deck starts immediately without changing its speed',()=>{
@@ -41,12 +41,16 @@ test('pressing Play again cancels a queued launch',()=>{
  assert.equal(engine.state('B').playing,false);
  assert.equal(capture.length,2);
 });
-test('uncertain grid matches tempo and plays instead of waiting indefinitely',()=>{
- const {clock,engine,capture}=setup({},{confidence:.11});
+test('an uncertain grid cannot start until Beat 1 is confirmed',()=>{
+ const {clock,engine,capture}=setup({},{confidence:.11,gridReady:false});
  engine.toggleAutoPlay('A');clock.currentTime=1.21;
- assert.equal(engine.toggleAutoPlay('B'),'tempo');
- assert.equal(engine.state('B').playing,true);
- nearly(capture.at(-1).when,1.21);
+ assert.equal(engine.toggleAutoPlay('B'),'blocked');
+ assert.equal(engine.state('B').playing,false);
+ assert.equal(capture.length,1);
+ assert.throws(()=>engine.match('B'),/Beat 1/);
+ engine.setGrid('B',128,.10);
+ assert.equal(engine.toggleAutoPlay('B'),'armed');
+ nearly(capture.at(-1).when,3);
  nearly(capture.at(-1).rate,120/128);
 });
 test('changing leader tempo re-arms the incoming deck on the next bar',()=>{
@@ -64,13 +68,13 @@ test('reverse direction and a negative grid origin still start on a valid beat',
  nearly(capture.at(-1).pos,1.9);
 });
 
-test('crate estimates still align displayed bar starts in either deck',()=>{
+test('a validated bar overrides a low prior tempo confidence in either deck',()=>{
  for(const id of ['A','B']){
   const lead=id==='A'?'B':'A';
   const low={confidence:.11,metadata:{gridStatus:'tempo-only'}};
   const {clock,engine,capture}=setup(lead==='A'?low:{},lead==='B'?low:{});
   engine.toggleAutoPlay(lead);clock.currentTime=1.33;
-  assert.equal(engine.toggleAutoPlay(id),'estimated-armed');
+  assert.equal(engine.toggleAutoPlay(id),'armed');
   const event=capture.at(-1);const leadD=engine.decks[lead],newD=engine.decks[id];
   nearly((event.when-1-leadD.offset)*leadD.bpm/240,1);
   const sourceBar=(event.pos-newD.offset)*newD.bpm/240;

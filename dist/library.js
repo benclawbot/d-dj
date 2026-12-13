@@ -7,6 +7,7 @@ const norm = s => clean(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const number = (n, low, high) => (n !== null && n !== '' && Number.isFinite(+n) && +n >= low && +n <= high ? +n : undefined);
 const toId = t => typeof t === 'string' ? t : t?.id;
 const kb = 1024;
+const GRID_REVISION = 2;
 
 function safeURL(raw, root) {
   if (typeof raw !== 'string' || !raw.trim()) return;
@@ -41,7 +42,8 @@ export function parsePlaylist(json, root = MANIFEST) {
     if (offset !== undefined) item.offset = offset;
     const confidence=number(row.confidence,0,1);
     if (confidence !== undefined) item.confidence=confidence;
-    if (row.gridStatus === 'tempo-only') item.gridStatus='tempo-only';
+    if (row.gridStatus === 'tempo-only' || row.gridStatus === 'kick-checked') item.gridStatus=row.gridStatus;
+    if (/^[a-f0-9]{64}$/i.test(row.sha256 ?? '')) item.audioDigest = row.sha256.toLowerCase();
     tracks.set(id, item);
   }
   return [...tracks.values()];
@@ -212,8 +214,19 @@ export class TrackLibrary {
     if (storage.status === 'fulfilled') {
       // IndexedDB getAll returns hash-key order, not the phone's selection order.
       for (const t of storage.value.sort((a,b)=>(a.added||0)-(b.added||0))) {
-        if (t.source === 'local') this.tracks.set(t.id,t);
-        else if (this.tracks.get(t.id)?.url === t.url) Object.assign(this.tracks.get(t.id),t.analysis);
+        if (t.source === 'local') {
+          if (t.gridRevision !== GRID_REVISION) delete t.manualGrid;
+          this.tracks.set(t.id,t);
+        } else {
+          const live = this.tracks.get(t.id);
+          const sameAudio = live && live.url === t.url && live.audioDigest === t.audioDigest;
+          // Automatic analysis from older visits must never overwrite a corrected catalog grid.
+          if (sameAudio && t.gridRevision === GRID_REVISION && t.analysis?.manualGrid === true) {
+            const bpm=number(t.analysis.bpm,30,300),offset=number(t.analysis.offset,-60,live.duration??86400);
+            if(bpm===undefined || offset===undefined) continue;
+            Object.assign(live,{bpm,offset,manualGrid:true,confidence:1,downbeatConfidence:1});
+          }
+        }
       }
     } else warnings.push(warning);
     this.error = warnings.join(' ');
@@ -317,6 +330,9 @@ export class TrackLibrary {
       if (val !== undefined) analysis[key] = val;
     }
     if (clean(values.key)) analysis.key = clean(values.key);
+    const manual = values.manualGrid === true && analysis.bpm !== undefined && analysis.offset !== undefined;
+    if (manual) Object.assign(analysis,{manualGrid:true,confidence:1,downbeatConfidence:1,gridRevision:GRID_REVISION});
+    if (!manual && (track.source === 'web' || track.manualGrid === true)) return track;
     const next = {...track,...analysis};
     if (this.db && !next.temporary) {
       const db = this.db;
@@ -325,9 +341,8 @@ export class TrackLibrary {
           const store = s('tracks');
           if (next.source === 'web') {
             // Save analysis, not stale catalog data, and never save a remote URL as audio.
-            const data = {};
-            for (const key of ['bpm','duration','offset','confidence','key']) if (next[key] != null) data[key]=next[key];
-            store.put({id,source:'web',url:next.url,analysis:data});
+            store.put({id,source:'web',url:next.url,audioDigest:next.audioDigest,gridRevision:GRID_REVISION,
+              analysis:{bpm:next.bpm,offset:next.offset,manualGrid:true}});
           } else {
             const req = store.get(id);
             req.onsuccess = () => { if (req.result) store.put({...req.result,...analysis}); };

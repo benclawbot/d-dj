@@ -1,5 +1,7 @@
 // D-DJ audio engine. Transport and effects run on the audio clock, never a UI timer.
 // Distances on the waveform are source seconds. BPM is always the native grid BPM.
+import { analyzeDownbeat } from './downbeat.js'
+
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const mod = (n, m) => ((n % m) + m) % m
 const lin = dB => dB <= -60 ? 0 : Math.pow(10, dB / 20)
@@ -12,43 +14,77 @@ const finite = (x, fallback = 0) => valid(+x) ? +x : fallback
 const maxBpm = 320
 const minBpm = 35
 
-// An onset function emphasising the low-end attack avoids locking to an offbeat hat.
-// Limit work per task. Analysis of a new deck must not delay a gesture on its partner.
-export async function analyzeBuffer(audio, hints = {}, alive = () => true) {
-  const s = audio.sampleRate, step = Math.max(1, Math.round(s / 200)), fps = s / step
-  const len = audio.length, frames = Math.ceil(len / step)
-  const l = audio.getChannelData(0), r = audio.numberOfChannels > 1 ? audio.getChannelData(1) : l
+// Full-rate stereo stays in the AudioBuffer. Only one frame-aligned block per
+// deck crosses the worker boundary at a time; the worker returns the same
+// transferable buffers for reuse. Filter history carries across block edges.
+export function createScanner({sampleRate:s, length:len}) {
+  const step = Math.max(1, Math.round(s / 200)), fps = s / step
+  const frames = Math.ceil(len / step)
   const peaks = new Float32Array(frames), peaksLow = new Float32Array(frames)
   const peaksHigh = new Float32Array(frames), attacks = new Float32Array(frames)
+  const peaksKick = new Float32Array(frames), lfCoeff = 1 - Math.exp(-tau * 330 / s)
   const a = 1 - Math.exp(-tau * 150 / s), b = 1 - Math.exp(-tau * 2800 / s)
-  let low = 0, mid = 0, max = .001, oldBass = 0, oldTotal = 0, oldHigh = 0, last = performance.now()
-  for (let block = 0; block < frames; block++) {
-    const end = Math.min(len, (block + 1) * step)
-    let peak = 0, hi = 0, bass = 0, total = 0, treble = 0
-    for (let i = block * step; i < end; i++) {
-      const v = (l[i] + r[i]) * .5
-      low += a * (v - low)
-      mid += b * (v - mid)
-      const h = v - mid
-      peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]))
-      hi = Math.max(hi, Math.abs(h)); treble += h * h; bass += low * low
-      total += v * v
+  let low = 0, lf = 0, mid = 0, max = 0, oldBass = 0, oldTotal = 0, oldHigh = 0, block = 0
+  function scan(l, r = l, count = l.length) {
+    for (let i0 = 0; i0 < count; i0 += step, block++) {
+      const end = Math.min(count, i0 + step)
+      let peak = 0, hi = 0, bass = 0, kick = 0, total = 0, treble = 0
+      for (let i = i0; i < end; i++) {
+        const v = (l[i] + r[i]) * .5
+        low += a * (v - low)
+        lf += lfCoeff * (v - lf)
+        kick += (lf - low) * (lf - low)
+        mid += b * (v - mid)
+        const h = v - mid
+        peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]))
+        hi = Math.max(hi, Math.abs(h)); treble += h * h; bass += low * low
+        total += v * v
+      }
+      bass = Math.sqrt(bass / step); total = Math.sqrt(total / step); treble = Math.sqrt(treble / step)
+      peaks[block] = peak; max = Math.max(peak,max)
+      peaksKick[block] = Math.sqrt(kick / step)
+      peaksLow[block] = Math.min(peak, bass * 1.55)
+      peaksHigh[block] = Math.min(peak, hi)
+      attacks[block] = 2.5 * Math.max(0, bass - oldBass)
+        + .72 * Math.max(0,total - oldTotal) + .22 * Math.max(0,treble - oldHigh)
+      oldBass = Math.max(bass, oldBass * .88)
+      oldTotal = Math.max(total, oldTotal * .88)
+      oldHigh = Math.max(treble, oldHigh * .88)
     }
-    bass = Math.sqrt(bass / step); total = Math.sqrt(total / step); treble = Math.sqrt(treble / step)
-    peaks[block] = peak; max = Math.max(peak,max)
-    peaksLow[block] = Math.min(peak, bass * 1.55)
-    peaksHigh[block] = Math.min(peak, hi)
-    attacks[block] = 2.5 * Math.max(0, bass - oldBass)
-      + .72 * Math.max(0,total - oldTotal) + .22 * Math.max(0,treble - oldHigh)
-    oldBass = Math.max(bass, oldBass * .88)
-    oldTotal = Math.max(total, oldTotal * .88)
-    oldHigh = Math.max(treble, oldHigh * .88)
-    if (!(block % 512) && performance.now() - last > 7) {
-      if (!alive()) throw new Error('Loading superseded')
+  }
+  function finish(hints, alive, progress, background = false) {
+    if (block !== frames) throw new Error('Incomplete waveform analysis.')
+    return analyzeFeatures({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, max, duration:len/s},
+      hints, alive, progress, background)
+  }
+  return {scan, finish, step}
+}
+
+// Shared by Node, the cooperative fallback, and the dedicated worker.
+export async function analyzeBuffer(audio, hints = {}, alive = () => true, progress = () => {}) {
+  const scanner = createScanner(audio)
+  const l = audio.getChannelData(0), r = audio.numberOfChannels > 1 ? audio.getChannelData(1) : l
+  const stride = 128 * scanner.step
+  let last = performance.now()
+  for (let start = 0; start < audio.length; start += stride) {
+    if (!alive()) throw new Error('Loading superseded')
+    const end = Math.min(audio.length, start + stride)
+    scanner.scan(l.subarray(start, end), r.subarray(start, end))
+    if (performance.now() - last > 4) {
+      progress('waveform', .35 + .41 * end / audio.length)
       await nextTask(); last = performance.now()
     }
   }
-  const scale = 1 / max
+  return scanner.finish(hints, alive, progress)
+}
+
+async function analyzeFeatures(features, hints, alive, progress, background) {
+  const {peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, max, duration} = features
+  const frames = peaks.length
+  progress('tempo', .76)
+  if (!alive()) throw new Error('Loading superseded')
+  let last = performance.now()
+  const scale = 1 / Math.max(max, .001)
   const onsets = []
   let strongest = 1e-7
   const smooth = new Float32Array(frames)
@@ -79,7 +115,12 @@ export async function analyzeBuffer(audio, hints = {}, alive = () => true) {
     weights.push(w); sum += w
   }
   const hint = Number(hints.bpm)
-  const explicit = valid(hint) && hint >= minBpm && hint <= maxBpm
+  // Ignore stale, automatically persisted metadata from previous imports.
+  const manualGrid = hints.manualGrid === true && valid(hint) && hint >= minBpm && hint <= maxBpm
+    && hints.offset != null && valid(+hints.offset) && +hints.offset >= -240/hint && +hints.offset < duration
+  const trustedBeat = hints.gridStatus === 'kick-checked'
+  const explicit = manualGrid || ((trustedBeat || hints.gridStatus === 'tempo-only')
+    && valid(hint) && hint >= minBpm && hint <= maxBpm)
   const scores = new Float64Array(1201)
   if (!explicit) {
     for (let k = 0; k < onsets.length; k += n) {
@@ -97,7 +138,10 @@ export async function analyzeBuffer(audio, hints = {}, alive = () => true) {
           }
         }
       }
-      if (!(k % 256) && performance.now() - last > 8) { await nextTask(); last = performance.now() }
+      if (!(k % 128) && !background && performance.now() - last > 4) {
+        if (!alive()) throw new Error('Loading superseded')
+        await nextTask(); last = performance.now()
+      }
     }
   }
   let bpm = explicit ? hint : 128, score = 0
@@ -130,16 +174,17 @@ export async function analyzeBuffer(audio, hints = {}, alive = () => true) {
       if (centers.every(t=>Math.abs(t-x.tempo)>.7)) centers.push(x.tempo)
       if (centers.length>=8) break
     }
-    const stride = clamp(15 / audio.duration,.01,.08)
+    const stride = clamp(15 / duration,.01,.08)
     let best = 0
-    for (const center of centers) {
+    for (const [index, center] of centers.entries()) {
+      progress('tempo', .80 + .12 * index / centers.length)
       let local = 0
       for (let j = -Math.ceil(.62/stride); j <= Math.ceil(.62/stride); j++) {
         const candidate=center+j*stride, c = coherence(candidate)
         const prior = scores[clamp(Math.round((candidate-80)*10),0,1200)] / score
         const weighted = c * (.45 + .55 * Math.min(1,prior))
         if (weighted>best) {best=weighted;bpm=candidate;confidence=c}
-        if (++local % 24===0 && performance.now()-last>7) {
+        if (!background && ++local % 16===0 && performance.now()-last>4) {
           if (!alive()) throw new Error('Loading superseded')
           await nextTask();last=performance.now()
         }
@@ -147,6 +192,10 @@ export async function analyzeBuffer(audio, hints = {}, alive = () => true) {
     }
     const center = bpm
     for (let i=-64;i<=64;i++) {
+      if (!background && i%16===0 && performance.now()-last>4) {
+        if (!alive()) throw new Error('Loading superseded')
+        await nextTask();last=performance.now()
+      }
       const candidate=center+i*.00625, c=coherence(candidate)
       if (c>confidence) {bpm=candidate;confidence=c}
     }
@@ -165,14 +214,129 @@ export async function analyzeBuffer(audio, hints = {}, alive = () => true) {
   for (let i = 1; i < bins; i++) if (hist[i] > hist[peak]) peak = i
   let offset = peak / bins * period
   if (offset < .013 || offset > period - .013) offset = 0
-  const knownOffset = hints.offset != null && valid(+hints.offset)
-  if (knownOffset) offset = clamp(+hints.offset, -4 * period, audio.duration)
-  if (times.length < 8 || max < .0001) confidence = 0
-  return {peaks,peaksLow,peaksHigh,bpm,offset,confidence:explicit && knownOffset ? (valid(hints.confidence) ? clamp(hints.confidence, 0, 1) : 1) : confidence}
+  progress('downbeat', .94)
+  if (!background) await nextTask()
+  if (!alive()) throw new Error('Loading superseded')
+  if (trustedBeat && explicit && hints.offset != null && valid(+hints.offset))
+    offset = clamp(+hints.offset, -4 * period, duration)
+  const bar = analyzeDownbeat({peaks, peaksLow, peaksHigh, peaksKick, attacks, fps, bpm, offset, trustedBeat})
+  const enough = times.length >= 8 && max >= .0001
+  const gridReady = manualGrid || (enough && !bar.needsReview && valid(bar.offset) && bar.offset < duration)
+  const gridStatus = manualGrid ? 'manual' : gridReady ? 'ready' : 'review'
+  if (manualGrid) offset = +hints.offset
+  else if (enough && valid(bar.offset)) offset = bar.offset
+  if (!enough) confidence = 0
+  else if (trustedBeat && valid(hints.confidence)) confidence = clamp(hints.confidence, 0, 1)
+  return {peaks, peaksLow, peaksHigh, bpm, offset, gridReady, manualGrid, gridStatus,
+    confidence:manualGrid ? 1 : confidence,
+    downbeatConfidence:manualGrid ? 1 : enough ? bar.downbeatConfidence : 0}
+}
+
+// Do not post a Blob, artwork, library object, or AudioBuffer to the worker.
+// A chunk is at most 1024 5ms frames (~1.73 MiB stereo at 44.1 kHz).
+function scanInWorker(audio, meta, signal, progress) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./analysis-worker.js',import.meta.url), {type:'module'})
+    const {sampleRate, length, numberOfChannels} = audio
+    const {bpm, offset, manualGrid, gridStatus, confidence} = meta
+    const hints = {bpm, offset, manualGrid, gridStatus, confidence}
+    let timer, start = 0, done = false
+    function close(error, result) {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+      worker.terminate()
+      if (error) reject(error)
+      else resolve(result)
+    }
+    const abort = () => close(new Error('Loading superseded'))
+    const watchdog = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => close(new Error('Analysis worker timed out.')), 15000)
+    }
+    function feed(channels) {
+      if (signal.aborted) return abort()
+      const count = Math.min(length - start, channels[0].length)
+      for (let index = 0; index < channels.length; index++) {
+        const target = channels[index].subarray(0, count)
+        if (audio.copyFromChannel) audio.copyFromChannel(target, index, start)
+        else target.set(audio.getChannelData(index).subarray(start, start + count))
+      }
+      const init = start === 0 ? {sampleRate, length, hints} : null
+      start += count
+      worker.postMessage({init, channels, count, end:start === length}, channels.map(x => x.buffer))
+    }
+    signal.addEventListener('abort', abort, {once:true})
+    worker.onerror = event => { event.preventDefault?.(); close(new Error('Analysis worker unavailable.')) }
+    worker.onmessageerror = () => close(new Error('Cannot read analysis results.'))
+    worker.onmessage = ({data}) => {
+      if (done) return
+      try {
+        watchdog()
+        if (data.type === 'more') {
+          progress('waveform', .35 + .41 * start / length)
+          feed(data.channels)
+        } else if (data.type === 'progress') progress(data.stage, data.value)
+        else if (data.type === 'result') close(null, data.result)
+        else close(new Error('Unexpected analysis worker response.'))
+      } catch (e) { close(e) }
+    }
+    try {
+      watchdog()
+      const size = Math.min(length, Math.max(1, Math.round(sampleRate / 200)) * 1024)
+      feed(Array.from({length:Math.min(numberOfChannels, 2)}, () => new Float32Array(size)))
+    } catch (e) { close(e) }
+  })
+}
+
+async function analyzeTrack(audio, meta, alive, signal, progress) {
+  progress('waveform', .35)
+  if (typeof Worker === 'function') {
+    try { return await scanInWorker(audio, meta, signal, progress) }
+    catch (e) {
+      if (signal.aborted || !alive()) throw new Error('Loading superseded')
+      // A browser or embedding policy may not support module Workers.
+      // The original AudioBuffer remains intact for cooperative analysis.
+    }
+  }
+  return analyzeBuffer(audio, meta, alive, progress)
+}
+
+async function download(url, signal, maxBytes, progress) {
+  const response = await fetch(url, {signal})
+  if (!response.ok) throw new Error('Track download failed ('+response.status+').')
+  const total = Number(response.headers.get('content-length')) || 0
+  if (total > maxBytes) {
+    response.body?.cancel().catch(()=>{})
+    throw new Error('Track too large for this deck.')
+  }
+  if (!response.body?.getReader) return response.arrayBuffer()
+  const reader = response.body.getReader()
+  let loaded = 0
+  const chunks = []
+  try {
+    for (;;) {
+      const {done, value} = await reader.read()
+      if (done) break
+      loaded += value.byteLength
+      if (loaded > maxBytes) throw new Error('Track too large for this deck.')
+      chunks.push(value)
+      progress('fetch', total ? .24 * Math.min(loaded / total, 1) : 0, {loaded, total})
+    }
+  } catch (e) {
+    reader.cancel().catch(()=>{})
+    throw e
+  } finally { reader.releaseLock() }
+  const raw = new Uint8Array(loaded)
+  let index = 0
+  for (const chunk of chunks) { raw.set(chunk, index); index += chunk.length }
+  return raw.buffer
 }
 
 function deck(id) {
   return {id, buffer:null, loading:false, token:0, pos:0, t:0, playing:false,
+    progress:0, stage:'idle', gridStatus:'empty', gridReady:false, manualGrid:false, downbeatConfidence:0,
     cue:0, rate:1, bpm:0, offset:0, confidence:0, quantize:true, sync:'off',
     peaks:new Float32Array(), peaksLow:new Float32Array(), peaksHigh:new Float32Array(),
     loop:null, hotcues:Array(8).fill(null), params:{volume:1,trim:0,filter:0,
@@ -295,9 +459,20 @@ export class Engine {
     const c=this._context()
     if (c.state !== 'running' && typeof c.resume==='function') await c.resume()
   }
-  async load(id, data, meta = {}) {
+  cancelLoad(id) {
+    const d = this.decks[id]
+    if (!d.loading) return
+    d.token++
+    d.abort?.abort()
+    d.abort = null
+    d.loading = false
+    d.progress = d.buffer ? 1 : 0
+    d.stage = d.buffer ? 'ready' : 'idle'
+  }
+  async load(id, data, meta = {}, {onProgress} = {}) {
     const d=this.decks[id], c=this._context()
     if (d.playing) throw new Error('Pause '+id+' before loading a new track.')
+    this.cancelLoad(id)
     // A decoded stereo minute at 44.1 kHz requires ~20 MiB. Reject oversized
     // DJ sets before decoding, especially while a second full track is playing.
     const lowMemory=(globalThis.navigator?.deviceMemory || 8) <= 4
@@ -307,36 +482,52 @@ export class Engine {
       throw new Error('Track too large for this deck. Use an MP3 up to '+(maxSeconds/60)+' min / '+(maxBytes/1048576)+' MB.')
     const request = ++d.token; d.loading=true
     const alive=()=>d.token===request
-    d.abort?.abort(); const ab = new AbortController(); d.abort=ab
+    const ab = new AbortController(); d.abort=ab
+    d.progress=0; d.stage='idle'
+    const progress = (stage, value, bytes) => {
+      if (!alive() || value < d.progress) return
+      // Avoid per-packet DOM updates on fast networks.
+      if (stage === d.stage && value - d.progress < .009 && (!bytes || bytes.loaded !== bytes.total)) return
+      d.stage = stage
+      d.progress = value
+      onProgress?.({stage, progress:value, ...bytes})
+    }
     try {
+      progress('fetch', 0)
       let audio
       if (data && typeof data.getChannelData==='function') audio=data
       else {
         let raw
         if (typeof data === 'string' || data instanceof URL) {
-          const response = await fetch(data,{signal:ab.signal})
-          if (!response.ok) throw new Error('Track download failed ('+response.status+').')
-          if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('Track too large for this deck.')
-          raw = await response.arrayBuffer()
+          raw = await download(data, ab.signal, maxBytes, progress)
         } else if (ArrayBuffer.isView(data)) raw=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength)
         else raw=data instanceof ArrayBuffer ? data.slice(0) : await data.arrayBuffer()
         if (!alive()) throw new Error('Loading superseded')
         if (!raw.byteLength) throw new Error('Empty audio file.')
         if (raw.byteLength > maxBytes) throw new Error('Track too large for this deck.')
+        progress('decode', .25)
         audio=await c.decodeAudioData(raw)
       }
       if (!alive()) throw new Error('Loading superseded')
       if (!(audio.duration > .02)) throw new Error('Unable to read this audio.')
-      const result=await analyzeBuffer(audio,meta,alive)
+      if (audio.duration > maxSeconds) throw new Error('Track too long for this deck.')
+      const result=await analyzeTrack(audio,meta,alive,ab.signal,progress)
       if (!alive()) throw new Error('Loading superseded')
       if (d.playing) throw new Error('Deck started playing. Pause it and load again.')
       this._silence(d)
       Object.assign(d,result,{buffer:audio,rate:1,playing:false,pos:0,cue:0,t:0,loop:null,sync:'off',
-        hotcues:Array(8).fill(null),metadata:meta,loading:false,manualGrid:false})
+        hotcues:Array(8).fill(null),metadata:meta,loading:false})
       this._unlinkFollower(d)
       this._updateEffect(d)
+      progress('ready', 1)
       return this.state(id)
-    } finally { if(alive()){d.loading=false;d.abort=null} }
+    } finally {
+      if (alive()) {
+        d.loading=false; d.abort=null
+        d.progress=d.buffer ? 1 : 0
+        d.stage=d.buffer ? 'ready' : 'idle'
+      }
+    }
   }
   _position(d, t = this.ctx?.currentTime || 0) {
     if (!d.buffer) return 0
@@ -350,6 +541,8 @@ export class Engine {
     const d=this.decks[id], c=this.ctx, armed=d.playing && d.t > c.currentTime
     const sync=d.sync==='locked' && armed ? 'armed' : d.sync
     return {loaded:!!d.buffer,loading:d.loading,playing:d.playing && !armed,armed,
+      stage:d.stage,progress:d.progress,manualGrid:d.manualGrid,gridStatus:d.gridStatus,
+      gridReady:!!d.buffer && !d.loading && d.gridReady,downbeatConfidence:d.downbeatConfidence,
       position:this._position(d),duration:d.buffer?.duration || 0,rate:d.rate,bpm:d.bpm,offset:d.offset,
       effectiveBpm:d.rate*d.bpm,confidence:d.confidence,peaks:d.peaks,peaksLow:d.peaksLow,peaksHigh:d.peaksHigh,
       loop:d.loop,cue:d.cue,hotcues:d.hotcues,quantize:d.quantize,sync,
@@ -400,7 +593,7 @@ export class Engine {
   }
   play(id) {
     const d=this.decks[id]
-    if (!d.buffer || d.playing) return
+    if (!d.buffer || d.playing || d.loading || !d.gridReady) return
     if(this.ctx.state==='suspended' && !this.ctx.startRendering) this.unlock().catch(()=>{})
     this._start(d,d.pos>=d.buffer.duration-.0001 ? 0 : d.pos)
   }
@@ -414,14 +607,14 @@ export class Engine {
   toggleAutoPlay(id) {
     const d=this.decks[id],lead=this.decks[other(id)]
     if(!d.buffer) return 'off'
+    if(d.loading || !d.gridReady) return 'blocked'
     if(d.playing){this.pause(id);return 'off'}
     if(!lead.buffer || !lead.playing || lead.t>this.ctx.currentTime){this.play(id);return 'off'}
     const ratio=lead.bpm*lead.rate/d.bpm
     if(!Number.isFinite(ratio) || ratio<.25 || ratio>4){this.play(id);return 'off'}
-    const estimate=[d,lead].some(x=>x.confidence<.13 && x.metadata?.gridStatus==='tempo-only')
-    const mode=this.match(id,{quantum:4,allowEstimated:estimate})
+    const mode=this.match(id,{quantum:4})
     if(mode==='tempo')this.play(id)
-    return mode==='armed' && estimate ? 'estimated-armed' : mode
+    return mode
   }
   _snap(d, t, step=1) {
     const size = step * 60/d.bpm
@@ -448,12 +641,17 @@ export class Engine {
     else d.pos=t
   }
   nudge(id, seconds) { const d=this.decks[id];this.seek(id,this._position(d)+finite(seconds)) }
-  setGrid(id,bpm,offset) {
+  setGrid(id,bpm,offset,{confirm=true}={}) {
     const d=this.decks[id]
-    if(!d.buffer || !valid(+bpm)) return
+    if(!d.buffer || d.loading || !valid(+bpm)) return
     this.unsync(id)
     d.bpm=clamp(+bpm,minBpm,maxBpm); d.offset=clamp(finite(offset,d.offset),-240/d.bpm,d.buffer.duration)
-    d.confidence=1;d.manualGrid=true;d.sync='off';this._unlinkFollower(d)
+    d.sync='off';this._unlinkFollower(d)
+    // A BPM change by itself doesn't establish beat 1 on an ambiguous track.
+    if (confirm || d.gridReady) {
+      d.confidence=1;d.manualGrid=true
+      d.gridStatus='manual';d.gridReady=true;d.downbeatConfidence=1
+    }
     if(d.loop) this.loop(id,0)
     this._updateEffect(d)
   }
@@ -475,7 +673,7 @@ export class Engine {
     // Already-playing decks keep their shared phase while both rates change.
     if (f.sync==='locked') {
       const ratio=d.bpm*d.rate/f.bpm
-      if (f.t>this.ctx.currentTime) this.match(f.id,{quantum:f.launchQuantum||4,allowEstimated:f.allowEstimatedGrid})
+      if (f.t>this.ctx.currentTime) this.match(f.id,{quantum:f.launchQuantum||4})
       else if (ratio>=.25 && ratio<=4) this._speed(f,ratio,now)
       else f.sync='off'
     }
@@ -485,10 +683,12 @@ export class Engine {
     if(d.playing && d.t>this.ctx.currentTime) this.pause(id)
     d.sync='off'
   }
-  match(id,{quantum=4,allowEstimated=false}={}) {
+  match(id,{quantum=4}={}) {
     quantum=quantum===1?1:4
     const d=this.decks[id],lead=this.decks[other(id)],c=this.ctx
     if(!d.buffer || !lead.buffer) throw new Error('Load both decks to match.')
+    if(d.loading || lead.loading || !d.gridReady || !lead.gridReady)
+      throw new Error('Finish analysis and set Beat 1 on both decks first.')
     const now=c.currentTime, ratio=lead.bpm*lead.rate/d.bpm
     if(ratio<.25 || ratio>4) throw new Error('Correct the beat grids before matching.')
     if(lead.playing && lead.t>now) throw new Error('Wait for the other deck to start.')
@@ -497,8 +697,7 @@ export class Engine {
     this._speed(d,ratio,now)
     const irregular = x => x.loop && (x.loop.beats % quantum !== 0 ||
       Math.abs((x.loop.start-x.offset)*x.bpm/(60*quantum)-Math.round((x.loop.start-x.offset)*x.bpm/(60*quantum))) > .001)
-    const usable = x => x.confidence>=.13 || (allowEstimated && x.metadata?.gridStatus==='tempo-only')
-    if (!lead.playing || !usable(d) || !usable(lead) || irregular(d) || irregular(lead)) {
+    if (!lead.playing || irregular(d) || irregular(lead)) {
       if (d.playing && d.t>now) this.pause(id)
       d.sync='tempo'
       return 'tempo'
@@ -525,7 +724,7 @@ export class Engine {
       if(d.loop) target=d.loop.start+mod(target-d.loop.start,d.loop.end-d.loop.start)
       this._start(d,target,now)
     }
-    d.sync='locked';d.launchQuantum=quantum;d.allowEstimatedGrid=allowEstimated
+    d.sync='locked';d.launchQuantum=quantum
     return this.state(id).sync
   }
   jump(id,beats) {

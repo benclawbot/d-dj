@@ -95,7 +95,7 @@ test('IndexedDB: concurrent batch imports, exact duplicate bytes, analysis, relo
   assert.equal(results.reduce((n,r)=>n+r.temporary,0),0);
   const track=first.list('','local')[0];
   await first.update(track,{bpm:131.5,offset:0,duration:187,key:'2B',title:'Do not replace me',confidence:.96});
-  await first.update('peak',{offset:.2});
+  await first.update('peak',{bpm:133,offset:.2,manualGrid:true});
   const after=await new TrackLibrary(fake(db)).init();
   assert.equal(after.list('','local').length,1);
   const saved=after.list('2B 131','local')[0];
@@ -119,4 +119,28 @@ test('real ID3 metadata and MPEG versions from external MP3 fixtures',{skip:!pro
     assert.equal(item.title,'Sélénité');assert.equal(item.artist,'Jen ø');assert.equal(item.bpm,133);
     assert.ok(item.duration>1 && item.duration<1.2);
   }
+});
+
+test('only explicit manual web grids survive reload, and only for matching audio',{skip:!idb},async()=>{
+  const db=new idb.IDBFactory();
+  const manifest=digest=>({...fake(db),fetch:async()=>Response.json([{...remote,sha256:digest,offset:.33}])});
+  const first=await new TrackLibrary(manifest('a'.repeat(64))).init();
+  await new Promise((resolve,reject)=>{
+    const tx=first.db.transaction('tracks','readwrite');
+    tx.oncomplete=resolve;tx.onerror=reject;
+    tx.objectStore('tracks').put({id:'peak',source:'web',url:'https://example.org/dj/music/001.mp3',analysis:{bpm:82,offset:7,confidence:1}});
+  });
+  const updated=await new TrackLibrary(manifest('a'.repeat(64))).init();
+  assert.equal(updated.list()[0].bpm,133);
+  assert.equal(updated.list()[0].offset,.33);
+  await updated.update('peak',{bpm:88,offset:.7,confidence:.9});
+  assert.equal(updated.list()[0].offset,.33);
+  await updated.update('peak',{bpm:130,offset:.57,manualGrid:true});
+  const sameAudio=await new TrackLibrary(manifest('a'.repeat(64))).init();
+  assert.equal(sameAudio.list()[0].offset,.57);
+  assert.equal(sameAudio.list()[0].manualGrid,true);
+  const differentAudio=await new TrackLibrary(manifest('b'.repeat(64))).init();
+  assert.equal(differentAudio.list()[0].offset,.33);
+  assert.equal(differentAudio.list()[0].manualGrid,undefined);
+  for(const lib of [first,updated,sameAudio,differentAudio]) lib.db.close();
 });

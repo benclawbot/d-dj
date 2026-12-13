@@ -26,6 +26,8 @@ const decks = {}
 const pattern = {A: ['#ff6d4d','#b33726','#ffe1ae','#ff834e'], B: ['#b29bff','#6743be','#efe9ff','#a88aff']}
 const station = $('#station')
 const desktop = matchMedia('(min-width:1024px) and (min-height:541px)')
+const lowPower = (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4 || navigator.connection?.saveData
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const fxNames = {echo:'Echo',pingpong:'Ping pong',reverb:'Reverb',flanger:'Flanger',phaser:'Phaser',gate:'Gate',crush:'Crush',roll:'Roll'}
 const beatOptions = [.0625,.125,.25,.5,.75,1,1.5,2,4,8]
 const glyph = (d, className='') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="${className}"><path d="${d}"/></svg>`
@@ -84,14 +86,20 @@ function build(id) {
   const lane = append('#bridge','lane',`
     <button class="lane-head" data-action="browse" aria-label="Open library for deck ${id}">
       <span class="flag">${id}</span><span class="track-name"><span class="title">Loading crate…</span><span class="track-artist"></span></span>
-      <span class="bar">1.1</span><span class="pitch">0.0%</span><span class="bpm"><span>—</span><small>BPM</small></span>
+      <span class="grid-hint" hidden>Set beat 1 in Grid</span>
+      <span class="bar">—</span><span class="pitch">0.0%</span><span class="bpm"><span>—</span><small>BPM</small></span>
       <span class="time"><span class="elapsed"></span><span class="remain">−0:00</span></span>
     </button>
     <canvas class="wave" role="slider" tabindex="0" aria-label="Deck ${id} waveform, drag to scrub" aria-valuemin="0"></canvas>
-    <canvas class="mini" role="slider" tabindex="0" aria-label="Deck ${id} overview, tap to seek" aria-valuemin="0"></canvas>`)
+    <canvas class="mini" role="slider" tabindex="0" aria-label="Deck ${id} overview, tap to seek" aria-valuemin="0"></canvas>
+    <div class="analysis" hidden>
+      <span class="analysis-stage" role="status" aria-live="polite" aria-atomic="true"></span>
+      <progress value="0" max="100" aria-label="Deck ${id} loading progress"></progress>
+      <span class="analysis-percent" aria-hidden="true">0%</span>
+    </div>`)
   const rail = append('#transport','rail',`
     <button class="cue" data-action="cue" aria-label="Cue deck ${id}">CUE</button>
-    <button class="primary" data-action="play" aria-label="Play deck ${id}">${playSvg}</button>`)
+    <button class="primary" data-action="play" disabled aria-label="Play deck ${id}">${playSvg}</button>`)
   const mix = append('#mix','channel',`
     ${rotary('trim','Trim')}${rotary('high','High')}${rotary('mid','Mid')}${rotary('low','Low')}${rotary('filter','Filter')}
     <div class="mute">${action('mute','MUTE','Mute')}</div>
@@ -120,6 +128,8 @@ function build(id) {
     <div class="unit-row">${action('origin','Set beat 1','Set first beat here')}${action('quant','Snap','Quantize loops and cues')}</div>`)
   const d = decks[id] = {lane,rail,mix,pads,fx,grid,track:null,request:0,loading:null,loop:4,taps:[],kills:{}, wave:$('.wave',lane),mini:$('.mini',lane),
     title:$('.title',lane),artist:$('.track-artist',lane),elapsed:$('.elapsed',lane),remain:$('.remain',lane),bpm:$('.bpm span',lane),
+    analysis:$('.analysis',lane),progress:$('progress',lane),stage:$('.analysis-stage',lane),pct:$('.analysis-percent',lane),
+    hint:$('.grid-hint',lane),cue:$('.cue',rail),
     bar:$('.bar',lane),pitch:$('.pitch',lane),play:$('.primary',rail),led:$('.level-track i',mix),volume:$('input',mix),
     readout:$('.db-readout',mix),rate:$('[type=range]',grid),gridBpm:$('[type=number]',grid)}
   for(const knob of [...$$('.knob',mix), ...$$('.knob',fx)]) bindKnob(id,knob)
@@ -130,7 +140,7 @@ function build(id) {
     engine.set(id,'volume',v)
     d.readout.textContent=v?Math.round(20*Math.log10(v))+' dB':'−∞'
   })
-  bind(d.rate,'input',()=>{ engine.setRate(id,1+(+d.rate.value/100)); updateControls(id) })
+  bind(d.rate,'input',()=>{ if(!ready(id))return;engine.setRate(id,1+(+d.rate.value/100)); updateControls(id) })
   bind(d.gridBpm,'change',()=>{
     const v=d.gridBpm.valueAsNumber
     if(v>=35 && v<=320) fixGrid(id,v,engine.state(id).offset)
@@ -213,11 +223,12 @@ function bindPad(id,pad) {
   let timer,removed=false
   bind(pad,'contextmenu',ev=>ev.preventDefault())
   bind(pad,'pointerdown',ev=>{
-    if(ev.button!==0)return
+    if(ev.button!==0||decks[id].loading)return
+    const request=decks[id].request
     pad.setPointerCapture(ev.pointerId)
     removed=false
     timer=setTimeout(()=>{
-      if(engine.state(id).hotcues[idx]==null)return
+      if(request!==decks[id].request||engine.state(id).hotcues[idx]==null)return
       removed=true
       engine.hotcue(id,idx,true)
       updateControls(id);toast(`${id} · Hot cue ${idx+1} cleared`)
@@ -233,30 +244,36 @@ function bindPad(id,pad) {
     updateControls(id)
   })
 }
-function ready(id) {
-  if(!decks[id].loading && engine.state(id).loaded)return true
-  if(decks[id].loading)toast('Deck '+id+' is loading…')
+// This guard also runs on keyboard commands. A disabled button alone would
+// still allow the A/L shortcuts to play the previous file during a replacement.
+function ready(id,forPlay=false) {
+  const d=decks[id],s=engine.state(id)
+  if(d.loading || s.loading)toast('Deck '+id+' is loading…')
+  else if(s.loaded) {
+    if(!forPlay || s.gridReady)return true
+    choosePanel('grid')
+    toast(id+' · Drag the waveform to the first downbeat, then tap Set beat 1.',4400)
+  }
   else {openLibrary(id);toast('Choose a track for deck '+id+'.')}
   return false
 }
-function fixGrid(id,bpm,offset) {
+function fixGrid(id,bpm,offset,confirm=false) {
   if(!ready(id))return
-  engine.setGrid(id,bpm,offset)
+  engine.setGrid(id,bpm,offset,{confirm})
   const s=engine.state(id)
   decks[id].gridBpm.value=number(s.bpm)
   updateControls(id)
-  library.update(decks[id].track,s).catch(report)
+  if(s.gridReady)library.update(decks[id].track,{...s,manualGrid:true}).catch(report)
 }
 function action(id,cmd,btn) {
   const d=decks[id],s=engine.state(id)
   if(cmd==='browse'){openLibrary(id);return}
-  if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id))return
+  if(!['mute','fx','beatdown','beatup','kill','quant'].includes(cmd) && !ready(id,cmd==='play'))return
   if(cmd==='play')unlock()
   switch(cmd){
     case 'play':{
       const mode=engine.toggleAutoPlay(id)
       if(mode==='tempo')toast(`${id} · Tempo matched. Set Beat 1 in Grid for bar alignment.`)
-      else if(mode==='estimated-armed')toast(`${id} · Queued for next bar using an estimated downbeat.`)
       break
     }
     case 'cue':engine.cue(id);break
@@ -296,7 +313,7 @@ function action(id,cmd,btn) {
     }
     case 'speedreset':engine.setRate(id,1);break
     case 'halfgrid':case 'doublegrid':fixGrid(id,s.bpm*(cmd==='halfgrid'?.5:2),s.offset);break
-    case 'origin':fixGrid(id,s.bpm,s.position);toast(`${id} · Beat 1 set at the playhead`);break
+    case 'origin':fixGrid(id,s.bpm,s.position,true);toast(`${id} · Beat 1 set at the playhead`);break
   }
   updateControls(id);updateControls(other(id))
 }
@@ -304,6 +321,7 @@ function action(id,cmd,btn) {
 function updateControls(id) {
   const d=decks[id],s=engine.state(id)
   if(!d)return
+  updateAvailability(d,s)
   const get = (parent,cmd) => $('[data-action="'+cmd+'"]',parent)
   press(get(d.mix,'mute'),s.params.mute)
   $$('[data-action=quant]',station).filter(btn=>btn.closest('[data-deck]').dataset.deck===id).forEach(btn=>press(btn,s.quantize))
@@ -332,16 +350,52 @@ function updateControls(id) {
   const noFeedback=!['echo','pingpong','flanger','phaser'].includes(s.fx.type)
   feedback.setAttribute('aria-disabled',String(noFeedback))
   feedback.tabIndex=noFeedback?-1:0
-  d.dirty=true
+  invalidate(d)
+}
+function updateAvailability(d,s) {
+  const loading=!!d.loading || !!s.loading
+  const available=!loading && !!s.loaded
+  const needsGrid=available && !s.gridReady
+  d.play.disabled=!available || needsGrid
+  d.cue.disabled=!available
+  d.hint.hidden=!needsGrid
+  d.lane.classList.toggle('needs-grid',needsGrid)
+  d.lane.classList.toggle('analyzing',loading)
+  d.analysis.hidden=!loading
+  for(const canvas of [d.wave,d.mini]){
+    canvas.setAttribute('aria-disabled',String(!available))
+    canvas.tabIndex=available ? 0 : -1
+  }
+  d.grid.inert=loading
+  d.pads.inert=loading
+  d.play.setAttribute('aria-busy',String(loading))
+  if(d.play.disabled){
+    d.play.title=loading?'Waiting for analysis':needsGrid?'Set beat 1 in Grid to enable playback':'Choose a track'
+    d.play.classList.remove('playing','queued')
+    press(d.play,false)
+  }
+}
+const stageLabels={
+  source:'Opening track', fetch:'Loading audio', decode:'Decoding audio',
+  analysis:'Analyzing beats', waveform:'Reading waveform', tempo:'Detecting tempo',
+  downbeat:'Locating bar starts', ready:'Finishing analysis'
+}
+function showProgress(d,{stage,progress}) {
+  const value=Math.max(d.lastProgress,clamp(Math.floor((Number(progress)||0)*100),0,100))
+  put(d.stage,stageLabels[stage]||stageLabels.analysis)
+  if(d.lastProgress===value)return
+  d.lastProgress=value
+  d.progress.value=value
+  put(d.pct,value+'%')
 }
 // Both decks use the same *output-time* scale, so their bars converge only
 // when the records are actually matched. All drawing data comes from audio.
 function resizeCanvas(canvas) {
   const w=canvas.clientWidth,h=canvas.clientHeight
-  const ratio=clamp(window.devicePixelRatio||1,1,2)
+  const ratio=clamp(window.devicePixelRatio||1,1,lowPower?1.5:2)
   canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio))
   const ctx=canvas.getContext('2d',{alpha:false})
-  ctx.setTransform(ratio,0,0,ratio,0,0)
+  ctx.setTransform(canvas.width/(w||1),0,0,canvas.height/(h||1),0,0)
   return {w,h,ctx,ratio}
 }
 function geometry(d,s) {
@@ -380,6 +434,45 @@ function waveShape(ctx,s,w,h,start,end,channels,overview=false) {
     }
   }
 }
+// Cache waveform pixels in track-time tiles, independent of the playhead,
+// beatgrid, loops and cue points. Two decks can now scroll for seconds using
+// only image blits; never allocate a canvas the length of the entire song.
+function waveTiles(id,d,s,start,perSecond,ruler,waveH) {
+  const {ctx,w,h}=d.screen
+  const px=d.wave.width/w, py=d.wave.height/h
+  const tileWidth=Math.ceil(d.wave.width/3)
+  const tileHeight=Math.max(1,Math.round(waveH*py))
+  const pixelsPerSecond=perSecond*px
+  const left=Math.round(start*pixelsPerSecond)
+  if(!d.tiles || d.tiles.source!==s.peaks)d.tiles={source:s.peaks,pool:[]}
+  if(d.tiles.scale!==pixelsPerSecond){
+    // Reuse the canvases while the tempo slider moves.
+    d.tiles.scale=pixelsPerSecond
+    for(const tile of d.tiles.pool)if(tile)tile.index=null
+  }
+  ctx.save()
+  ctx.setTransform(1,0,0,1,0,0)
+  const top=Math.round(ruler*py)
+  // Four modulo slots cover at most four tiles intersecting the viewport.
+  for(let index=Math.max(0,Math.floor(left/tileWidth));index*tileWidth<left+d.wave.width;index++){
+    const x=index*tileWidth
+    if(x>=s.duration*pixelsPerSecond)break
+    const slot=index%4
+    let tile=d.tiles.pool[slot]
+    if(!tile){
+      const canvas=document.createElement('canvas')
+      canvas.width=tileWidth;canvas.height=tileHeight
+      tile=d.tiles.pool[slot]={canvas,ctx:canvas.getContext('2d')}
+    }
+    if(tile.index!==index){
+      tile.ctx.clearRect(0,0,tileWidth,tileHeight)
+      waveShape(tile.ctx,s,tileWidth,tileHeight,x/pixelsPerSecond,(x+tileWidth)/pixelsPerSecond,pattern[id])
+      tile.index=index
+    }
+    ctx.drawImage(tile.canvas,x-left,top)
+  }
+  ctx.restore()
+}
 function detailed(id,d,s) {
   const {ctx,w,h}=d.screen
   if(!w || !h)return
@@ -402,17 +495,15 @@ function detailed(id,d,s) {
   }
   ctx.font=(h>50?'12':'10')+'px Meter,monospace';ctx.textAlign='left'
   ctx.fillStyle='#504a56';ctx.fillRect(0,ruler+waveH/2,w,1)
-  ctx.save();ctx.translate(0,ruler)
-  waveShape(ctx,s,w,waveH,start,end,colors)
-  ctx.restore()
+  waveTiles(id,d,s,start,perSecond,ruler,waveH)
   for(let i=low;i<=high;i++) {
     const time=i*step+s.offset
     if(time<-.0001||time>s.duration)continue
     const x=Math.round((time-start)*perSecond)
     const phrase=i%32===0,down=i%4===0
-    ctx.fillStyle=down?'#e8edff9c':'#cbdbff41'
+    ctx.fillStyle=down&&s.gridReady?'#e8edff9c':'#cbdbff41'
     ctx.fillRect(x,down?1:ruler-4,down?1.3:.85,h)
-    if(down){
+    if(down && s.gridReady){
       ctx.fillStyle=phrase?colors[0]:'#d3def6'
       if(phrase)ctx.fillRect(x,ruler-2,Math.min(barPx,38),2)
       if(i>=0 && (barPx>34 || i%8===0))ctx.fillText(String(i/4+1),x+3,ruler-3)
@@ -434,6 +525,10 @@ function detailed(id,d,s) {
 function overview(id,d,s) {
   const {ctx,w,h,ratio}=d.strip
   if(!w||!h)return
+  // The thin overview only changes when its marker moves a physical pixel.
+  const pixel=s.loaded?Math.round(s.position/s.duration*d.mini.width):0
+  if(!d.dirty&&d.overviewPixel===pixel&&d.cache?.source===s.peaks)return
+  d.overviewPixel=pixel
   ctx.fillStyle='#16151b';ctx.fillRect(0,0,w,h)
   if(!s.loaded)return
   if(d.cache?.source!==s.peaks) {
@@ -445,7 +540,7 @@ function overview(id,d,s) {
     d.cache={source:s.peaks,canvas}
   }
   ctx.globalAlpha=.72;ctx.drawImage(d.cache.canvas,0,0,w,h);ctx.globalAlpha=1
-  const x=s.position/s.duration*w
+  const x=pixel*w/d.mini.width
   ctx.fillStyle='#00030a99';ctx.fillRect(0,0,x,h)
   if(s.loop){
     ctx.fillStyle='#ffbe5488';ctx.fillRect(s.loop.start/s.duration*w,0,(s.loop.end-s.loop.start)/s.duration*w,h)
@@ -459,17 +554,17 @@ function bindWave(id,el) {
   let drag
   const seek=ev=>{
     const s=engine.state(id)
-    if(!drag || ev.pointerId!==drag.pointer)return
+    if(!drag || ev.pointerId!==drag.pointer || drag.request!==d.request || d.loading)return
     const value=el===d.mini ? ((ev.clientX-drag.rect.left)/drag.rect.width)*s.duration :
       drag.at+(drag.x-ev.clientX)/drag.scale
     engine.seek(id,clamp(value,0,s.duration))
-    d.dirty=true
+    invalidate(d)
   }
   bind(el,'pointerdown',ev=>{
     if(drag || ev.button!==0 || !ready(id))return
     el.setPointerCapture(ev.pointerId)
     const s=engine.state(id)
-    drag={pointer:ev.pointerId,x:ev.clientX,at:s.position,scale:geometry(d,s).perSecond,rect:el.getBoundingClientRect()}
+    drag={request:d.request,pointer:ev.pointerId,x:ev.clientX,at:s.position,scale:geometry(d,s).perSecond,rect:el.getBoundingClientRect()}
     if(el===d.mini)seek(ev)
   })
   bind(el,'pointermove',seek)
@@ -479,6 +574,7 @@ function bindWave(id,el) {
   bind(el,'keydown',ev=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(ev.key))return
     ev.preventDefault()
+    if(!ready(id))return
     if(ev.key==='Home'||ev.key==='End')engine.seek(id,ev.key==='Home'?0:engine.state(id).duration)
     else engine.jump(id,(ev.key==='ArrowLeft'?-1:1)*(ev.shiftKey?4:1))
     updateControls(id)
@@ -486,31 +582,42 @@ function bindWave(id,el) {
 }
 function resize() {
   for(const d of Object.values(decks)) {
-    d.screen=resizeCanvas(d.wave);d.strip=resizeCanvas(d.mini);d.cache=null;d.dirty=true
+    d.screen=resizeCanvas(d.wave);d.strip=resizeCanvas(d.mini);d.cache=null;d.tiles=null;invalidate(d)
   }
 }
-function render(id) {
-  const d=decks[id],s=engine.state(id)
+function render(id,s) {
+  const d=decks[id]
+  if(d.loading || s.loading){
+    if(d.peak!==0){d.peak=0;d.led.style.clipPath='inset(100% 0 0 0)'}
+    d.wasPlaying=d.wasArmed=d.dirty=false
+    return false
+  }
   const tick=Math.floor(s.position*100)
   const changed=d.dirty || d.last!==tick || d.mode!==s.sync || d.wasPlaying!==s.playing || d.wasArmed!==s.armed || d.rateLast!==s.rate
   if(changed) {
-    if(d.mode!==s.sync || d.wasPlaying!==s.playing || d.wasArmed!==s.armed || d.rateLast!==s.rate) {
+    if(d.dirty || d.mode!==s.sync || d.wasPlaying!==s.playing || d.wasArmed!==s.armed || d.rateLast!==s.rate) {
       const running=s.playing||s.armed
       d.play.classList.toggle('playing',running)
       d.play.setAttribute('aria-label',(s.armed?'Cancel queued launch on':running?'Pause':'Play')+' deck '+id)
       press(d.play,running)
       d.play.classList.toggle('queued',s.armed)
-      d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':'Play deck; sync automatically if the other deck is running.')
+      if(!d.play.disabled)d.play.title=s.armed?'Queued for the next bar. Press to cancel.':(running?'Pause deck':'Play deck; sync automatically if the other deck is running.')
       d.mode=s.sync;d.wasPlaying=s.playing;d.wasArmed=s.armed;d.rateLast=s.rate
     }
-    const beat=s.loaded?Math.max(0,Math.floor((s.position-s.offset)*s.bpm/60+.00001)):0
-    put(d.bar,`${Math.floor(beat/4)+1}.${beat%4+1}`)
-    put(d.elapsed,fmt(s.position)+'  /  ')
-    put(d.remain,'−'+fmt(Math.ceil(s.duration-s.position)))
-    put(d.pitch,sign((s.rate-1)*100)+'%')
-    put(d.bpm,s.loaded?(s.confidence<.13?'~':'')+s.effectiveBpm.toFixed(1):'—')
-    const sec=Math.floor(s.position)
+    const beat=s.loaded && s.gridReady?Math.floor((s.position-s.offset)*s.bpm/60+.00001):-1
+    if(d.beat!==beat || d.dirty) {
+      put(d.bar,beat<0?'—':`${Math.floor(beat/4)+1}.${beat%4+1}`)
+      d.beat=beat
+    }
+    if(d.dirty || d.shownBpm!==s.effectiveBpm || d.shownRate!==s.rate){
+      put(d.pitch,sign((s.rate-1)*100)+'%')
+      put(d.bpm,s.loaded?(s.confidence<.13?'~':'')+s.effectiveBpm.toFixed(1):'—')
+      d.shownBpm=s.effectiveBpm;d.shownRate=s.rate
+    }
+    const sec=Math.floor(s.position),left=Math.ceil(s.duration-s.position)
+    if(d.left!==left || d.dirty){put(d.remain,'−'+fmt(left));d.left=left}
     if(d.second!==sec || d.dirty) {
+      put(d.elapsed,fmt(sec)+'  /  ')
       for(const el of [d.wave,d.mini]){
         el.setAttribute('aria-valuemax',Math.ceil(s.duration))
         el.setAttribute('aria-valuenow',sec)
@@ -526,16 +633,27 @@ function render(id) {
   if(d.peak!==peak){d.led.style.clipPath='inset('+(100-peak)+'% 0 0 0)';d.peak=peak}
   return s.playing||s.armed
 }
-let lastDraw=0, masterPeak=-1
+let lastDraw=0, masterPeak=-1, tailUntil=0
+const masterLed=$('#peak')
+function wake() {
+  if(!frame&&!document.hidden)frame=requestAnimationFrame(paint)
+}
+function invalidate(d) { d.dirty=true;wake() }
 function paint(now) {
-  frame=requestAnimationFrame(paint)
-  if(now-lastDraw<15)return
-  if(!ids.some(id=>decks[id].dirty||decks[id].wasPlaying||decks[id].wasArmed) && now-lastDraw<65)return
+  frame=0
+  if(document.hidden)return
+  const interval=lowPower || reducedMotion.matches || !desktop.matches ? 31 : 15
+  if(now-lastDraw<interval && !decks.A.dirty && !decks.B.dirty){wake();return}
   lastDraw=now
-  render('A');render('B')
+  // Snapshot both audio clocks before either canvas is rendered.
+  const a=engine.state('A'),b=engine.state('B')
+  const runningA=render('A',a),runningB=render('B',b)
+  const running=runningA || runningB
   const peak=Math.round(100*clamp(1+Math.log10(Math.max(.0001,engine.meter()))/2.5,0,1))
-  if(peak!==masterPeak){$('#peak').style.clipPath='inset(0 '+(100-peak)+'% 0 0)';masterPeak=peak}
-  if(engine.recording)put($('#rec-label'),fmt((performance.now()-sessionStart)/1000))
+  if(peak!==masterPeak){masterLed.style.clipPath='inset(0 '+(100-peak)+'% 0 0)';masterPeak=peak}
+  if(engine.recording)put($('#rec-label'),fmt((now-sessionStart)/1000))
+  if(running)tailUntil=now+1600
+  if(running || engine.recording || now<tailUntil)wake()
 }
 
 function link(label, url) {
@@ -571,7 +689,7 @@ function trackInfo(track) {
     content.push(remove)
   } else {
     if(track.credit)content.push(create('p',track.credit))
-    if(track.gridStatus==='tempo-only')content.push(create('p','Bar sync uses an estimated downbeat on this track. If it sounds off, set Beat 1 in Grid.'))
+    if(track.gridStatus==='tempo-only')content.push(create('p','D-DJ checks the downbeat when you load this track. If asked, set beat 1 in Grid.'))
     if(track.sourceUrl)content.push(link('Artist & source',track.sourceUrl))
     if(track.licenseUrl)content.push(link(track.license||'License',track.licenseUrl))
     if(track.downloadUrl)content.push(link('Original recording',track.downloadUrl))
@@ -591,12 +709,12 @@ function credits() {
 }
 function titleFor(id) {
   const d=decks[id],t=d.loading||d.track
-  put(d.title,t ? (d.loading?'Loading · ':'')+t.title:'Choose a track')
+  put(d.title,t ? t.title:'Choose a track')
   put(d.artist,t?.artist||'')
   const label=t ? t.title+' · '+t.artist : 'Empty deck'
   d.lane.querySelector('button').title=label
   d.lane.querySelector('button').setAttribute('aria-label',`${id}: ${label}. Open library.`)
-  d.dirty=true
+  invalidate(d)
 }
 // Read transport state at the tap, not when the list was last rendered.
 // Automatic loads never interrupt a live channel or a queued bar launch.
@@ -616,25 +734,35 @@ async function loadTrack(id,track,{startup=false}={}) {
   }
   if(!startup){unlock();nextDeck=other(id)}
   const request=++d.request
-  d.loading=track;titleFor(id);drawRows()
+  if(d.loading)engine.cancelLoad(id)
+  d.loading=track;d.lastProgress=-1
+  titleFor(id)
+  updateAvailability(d,s)
+  showProgress(d,{stage:'source',progress:0})
+  updateLoadRows(id)
   try {
     const input=await library.getSource(track)
     if(d.request!==request)return
-    await engine.load(id,input,track)
+    await engine.load(id,input,track,{onProgress:event=>{
+      if(request===d.request && d.loading)showProgress(d,event)
+    }})
     if(d.request!==request)return
     d.track=track
-    d.loop=4;d.taps=[];d.cache=null
-    updateControls(id);updateControls(other(id))
-    library.update(track,engine.state(id)).catch(report)
-    if(!startup) {
-      toast(`${id} · ${track.title}`)
-      if(!desktop.matches)choosePanel('mix')
-    }
+    d.loop=4;d.taps=[];d.cache=null;d.tiles=null
+    const state=engine.state(id)
+    if(!state.manualGrid)library.update(track,state).catch(report)
+    if(!state.gridReady)toast(`${id} · Find the downbeat on the waveform, then choose Grid → Set beat 1.`,5200)
+    else if(!startup)toast(`${id} · ${track.title}`)
+    if(!startup && !desktop.matches && station.dataset.panel==='crate')
+      choosePanel(state.gridReady?'mix':'grid')
   } catch(error) {
     if(d.request!==request)return
     toast(`${id} · ${error?.message||'Could not load this track.'}`,4000)
   } finally {
-    if(d.request===request){d.loading=null;titleFor(id);drawRows()}
+    if(d.request===request){
+      d.loading=null
+      titleFor(id);updateControls(id);updateLoadRows(id)
+    }
   }
 }
 function setSource(which) {
@@ -646,12 +774,29 @@ function note(text) {
   put($('#lib-note'),text||'')
   $('#lib-note').hidden=!text
 }
+// Loading never rebuilds the library or loses a keyboard user's focus.
+const loadRows={A:new Map(),B:new Map()}
+function updateLoadRows(id) {
+  const d=decks[id]
+  for(const [trackId,button] of loadRows[id]){
+    const loading=d.loading?.id===trackId,loaded=d.track?.id===trackId
+    if(button.disabled!==loading)button.disabled=loading
+    button.classList.toggle('active',loaded)
+    put(button,loading?'…':id)
+    button.title=loaded?'Reload '+id:'Load '+id
+  }
+}
+let rowsFrame=0
+function scheduleRows() {
+  if(!rowsFrame)rowsFrame=requestAnimationFrame(()=>{rowsFrame=0;drawRows()})
+}
 function drawRows() {
   const area=$('#rows'),query=$('#search').value
   const rows=library.list(query,source)
   if(sortBy===1)rows.sort((a,b)=>(a.bpm||999)-(b.bpm||999))
   if(sortBy===2)rows.sort((a,b)=>a.title.localeCompare(b.title))
   const list=document.createDocumentFragment()
+  for(const id of ids)loadRows[id].clear()
   if(!rows.length)list.append(create('p',query?'No matches. Try a title or artist.':source==='local'?'Tap + MP3 to choose tracks from your device.':'No tracks here. Import your own MP3s.','blank'))
   for(const t of rows){
     const row=create('article','','track-row'),info=create('button','','info')
@@ -685,16 +830,15 @@ function drawRows() {
     })
     row.append(cover,info,details)
     for(const id of ids) {
-      const loading=decks[id].loading?.id===t.id,loaded=decks[id].track?.id===t.id
-      const button=create('button',loading?'…':id,'load '+id.toLowerCase()+(loaded?' active':''))
-      button.disabled=loading
+      const button=create('button',id,'load '+id.toLowerCase())
       button.setAttribute('aria-label',`Load ${t.title} on deck ${id}`)
-      button.title=loaded?'Reload '+id:'Load '+id
+      loadRows[id].set(t.id,button)
       bind(button,'click',()=>loadTrack(id,t))
       row.append(button)
     }
     list.append(row)
   }
+  for(const id of ids)updateLoadRows(id)
   area.replaceChildren(list)
   if(library.error)note(library.error)
 }
@@ -733,7 +877,7 @@ async function record(stop=false) {
   try {
     if(!stop){
       await engine.record()
-      sessionStart=performance.now();press(btn,true);btn.setAttribute('aria-label','Stop recording')
+      sessionStart=performance.now();wake();press(btn,true);btn.setAttribute('aria-label','Stop recording')
       toast('Recording the master · 90 min maximum')
     } else {
       put($('#rec-label'),'SAVE')
@@ -757,6 +901,14 @@ function master(value) {
   $('#master').value=String(value)
   engine.master(value/100)
   put($('#master-value'),value+'%');put($('#output-label'),value+'%')
+}
+function keyCommand(ev) {
+  if(ev.defaultPrevented||ev.repeat||ev.ctrlKey||ev.altKey||ev.metaKey||$('dialog[open]')||
+    ev.target.matches('input,textarea,select,[contenteditable],[role=slider]'))return
+  const key=ev.key.toLowerCase()
+  if(key==='c')cross(0)
+  const pair={a:['A','play'],s:['A','cue'],l:['B','play'],k:['B','cue']}[key]
+  if(pair)action(...pair)
 }
 function setup() {
   for(const id of ids)build(id)
@@ -809,14 +961,7 @@ function setup() {
     const exit=Boolean(document.fullscreenElement||document.webkitFullscreenElement)
     full.setAttribute('aria-label',exit?'Exit full screen':'Enter full screen');press(full,exit);resize()
   })
-  bind(document,'keydown',ev=>{
-    if(ev.defaultPrevented||ev.repeat||ev.ctrlKey||ev.altKey||ev.metaKey||$('dialog[open]')||
-      ev.target.matches('input,textarea,select,[contenteditable],[role=slider]'))return
-    const key=ev.key.toLowerCase()
-    if(key==='c')cross(0)
-    const pair={a:['A','play'],s:['A','cue'],l:['B','play'],k:['B','cue']}[key]
-    if(pair)action(...pair)
-  })
+  bind(document,'keydown',keyCommand)
   bind($('#search'),'input',()=>{drawRows();$('#rows').scrollTop=0})
   bind($('#sort'),'click',()=>{
     sortBy=(sortBy+1)%3;put($('#sort'),['Sort','BPM','A–Z'][sortBy]);drawRows()
@@ -825,8 +970,12 @@ function setup() {
   bind($('#files'),'change',ev=>importTracks([...ev.target.files]))
   bind(window,'dragover',ev=>{if(ev.dataTransfer.types.includes('Files'))ev.preventDefault()})
   bind(window,'drop',ev=>{if(ev.dataTransfer.files.length){ev.preventDefault();return importTracks([...ev.dataTransfer.files])}})
-  library.subscribe(drawRows)
-  frame=requestAnimationFrame(paint)
+  library.subscribe(scheduleRows)
+  bind(document,'visibilitychange',()=>{
+    if(document.hidden){cancelAnimationFrame(frame);frame=0}
+    else for(const d of Object.values(decks))invalidate(d)
+  })
+  wake()
 }
 async function boot() {
   setup()
@@ -835,7 +984,11 @@ async function boot() {
   const web=library.list('','web')
   for(const id of ids){
     const track=web[ids.indexOf(id)]
-    if(track)loadTrack(id,track,{startup:true}).catch(report)
+    if(decks[id].request)continue // Never replace a user selection while booting.
+    if(track){
+      const job=loadTrack(id,track,{startup:true}).catch(report)
+      if(lowPower || !desktop.matches)await job
+    }
     else titleFor(id)
   }
   if(!web.length)openLibrary()

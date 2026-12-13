@@ -9,8 +9,9 @@
 ## Your first mix
 
 1. In **Library**, tap a track to load the idle deck, or tap **A** or **B** to choose the deck. Tap **•••** for credits or to remove an import. Use **+ MP3** to select your own MP3s from Files or your desktop.
-2. Play Deck A, then press **Play** on Deck B. It matches the running deck and comes in on beat 1 of its next bar. Tracks with an estimated downbeat may need a manual correction in Grid; tracks without a usable grid match tempo only.
-3. Bring B into the mix with the channel EQ, filter and crossfader. Use cues, loops and effects to shape the transition.
+2. Wait for each deck’s download, decode and beat analysis. If D-DJ can’t reliably find beat 1, scrub to the first beat of a bar and choose **Grid → Set beat 1**. Your correction stays on this device.
+3. Press **Play** on A, then **Play** on B. B matches the running deck’s tempo and enters on beat 1 of its next bar.
+4. Bring B into the mix with the channel EQ, filter and crossfader. Use cues, loops and effects to shape the transition.
 
 ## The console
 
@@ -20,7 +21,7 @@
 - **Effects:** echo, ping-pong delay, reverb, flanger, phaser, gate, bit crush and roll, with beat division and wet/dry controls.
 - **Recording:** export the stereo master as MP3. Local music remains on the device, and the installable shell does not cache the web playlist’s audio for offline listening.
 
-Tempo changes also change pitch; this release does not have key lock. Imported BPM and downbeat positions are estimates and can be corrected in **Grid**.
+Tempo changes also change pitch; this release does not have key lock. BPM, beat positions and downbeats are analyzed separately on load. Imported MP3s and repeated loops can have ambiguous downbeats; correct those in **Grid**. Playback on that deck is gated while loading and when beat 1 needs confirmation.
 
 ## Local music and credits
 

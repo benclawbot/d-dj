@@ -592,3 +592,29 @@ dialog::backdrop{background:#0d0d0ec9}
 /* One transport action starts, syncs, pauses, or cancels a queued entry. */
 .rail{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr)}
 #station .rail .primary.queued{outline:2px dashed #19161a;outline-offset:-6px}
+
+/* Load replaces only this deck's waveform; the other channel stays playable. */
+.lane{grid-template-columns:minmax(0,1fr)}
+.lane-head,.wave,.mini,.analysis{grid-column:1}
+.lane-head{grid-row:1}
+.wave{grid-row:2}
+.mini{grid-row:3}
+.lane.analyzing :is(.wave,.mini,.bar,.pitch,.bpm,.time){visibility:hidden}
+.lane.analyzing .lane-head :is(.bar,.pitch,.bpm,.time),
+.lane.needs-grid .lane-head :is(.bar,.pitch,.time){display:none}
+.grid-hint{color:#ffd799;white-space:nowrap;font-size:clamp(.72rem,2.8vw,.92rem)}
+.analysis{
+  grid-row:2/4;align-self:stretch;min-width:0;min-height:0;display:grid;
+  grid-template-columns:auto minmax(36px,1fr) 4ch;align-items:center;
+  gap:clamp(8px,2.4vw,24px);padding:0 clamp(10px,3vw,30px);
+  color:#fffaf2;background:#151419;font-weight:650;font-size:clamp(.77rem,3.3vw,.98rem);
+}
+.analysis-percent{font:500 .95em var(--mono);text-align:right;color:var(--track)}
+.analysis progress{
+  display:block;width:100%;height:clamp(6px,1dvh,11px);appearance:none;
+  border:0;border-radius:2px;background:#414045;overflow:hidden;accent-color:var(--track);
+}
+.analysis progress::-webkit-progress-bar{background:#414045}
+.analysis progress::-webkit-progress-value{background:var(--track)}
+.analysis progress::-moz-progress-bar{background:var(--track)}
+.rail .primary:disabled{opacity:.5;filter:saturate(.52)}

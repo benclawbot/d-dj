@@ -53,8 +53,8 @@ for(const sr of [44100,48000]) {
  const c=audio(4,sr)
  const e=new Engine(c)
  assert.equal(e.state('A').loaded,false)
- await e.load('A',wave(c,440,5),{bpm:128,offset:0})
- await e.load('B',wave(c,880,5),{bpm:136,offset:0})
+ await e.load('A',wave(c,440,5),{bpm:128,offset:0,manualGrid:true})
+ await e.load('B',wave(c,880,5),{bpm:136,offset:0,manualGrid:true})
  e.play('A');e.play('B');e.crossfade(-1)
  await assert.rejects(()=>e.load('A',wave(c)),/Pause/)
  const at=(t,f)=>c.suspend(t).then(async()=>{f();await c.resume()})
@@ -87,7 +87,7 @@ for(const sr of [44100,48000]) {
    const mono=beats(c,bpm,70,0)
    const stereo=c.createBuffer(2,mono.length,c.sampleRate)
    stereo.copyToChannel(mono.getChannelData(0),channel)
-   await e.load(id,stereo,{bpm,offset:0})
+   await e.load(id,stereo,{bpm,offset:0,manualGrid:true})
  }
  e.play('A')
  const at=(t,f)=>c.suspend(t).then(async()=>{f();await c.resume()})
@@ -121,7 +121,7 @@ for(const sr of [44100,48000]) {
 }
 for (const type of ['echo','pingpong','reverb','flanger','phaser','gate','crush','roll']) {
  const c=audio(3),e=new Engine(c)
- await e.load('A',beats(c,128,3,0),{bpm:128,offset:0})
+ await e.load('A',beats(c,128,3,0),{bpm:128,offset:0,manualGrid:true})
  e.setFX('A',{type,enabled:true,beats:.5,wet:.82,feedback:.68})
  e.crossfade(-1);e.play('A')
  const tail=c.suspend(1.1).then(async()=>{e.crossfade(1);await c.resume()})
@@ -138,12 +138,16 @@ for (const type of ['echo','pingpong','reverb','flanger','phaser','gate','crush'
 // An offline render checks signal routing, not real-time handset performance.
 {
 const sr=44100, ctx=new OfflineAudioContext(2,sr*22,sr), e=new Engine(ctx)
-const tracks=JSON.parse(readFileSync(new URL('../dist/playlist.json',import.meta.url),'utf8'))
+const catalog=JSON.parse(readFileSync(new URL('../dist/playlist.json',import.meta.url),'utf8'))
+// A full mix requires two tracks with detectable bar starts; uncertain tracks
+// are covered by the engine's separate review and correction tests.
+const tracks=['bang','echoes-of-freedom','perseverance'].map(id=>catalog.find(t=>t.id===id))
 const getAudio=t=>new Blob([readFileSync(new URL('../dist/'+t.url,import.meta.url))],{type:'audio/mpeg'})
 for(let i=0;i<2;i++){
  const d=await e.load(i?'B':'A',getAudio(tracks[i]),tracks[i])
  console.log('Decoded',tracks[i].title,d.duration,d.bpm,d.offset,d.confidence, d.peaks.length)
  assert(Math.abs(d.duration-tracks[i].duration)<.1)
+ assert(d.gridReady && !d.manualGrid)
 }
 const event=(t,f)=>ctx.suspend(t).then(async()=>{await f();await ctx.resume()})
 e.seek('A',38);e.seek('B',56);e.crossfade(-1);e.play('A')
