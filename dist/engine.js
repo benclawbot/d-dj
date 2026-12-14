@@ -1,11 +1,11 @@
 // D-DJ audio engine. Transport and effects run on the audio clock, never a UI timer.
 // Distances on the waveform are source seconds. BPM is always the native grid BPM.
-import { analyzeDownbeat } from './downbeat.js?v=16'
-import { createBeatTiming } from './beat-timing.js?v=16'
-import { mapBarOrigin } from './bar-mapping.js?v=16'
+import { analyzeDownbeat } from './downbeat.js?v=17'
+import { createBeatTiming } from './beat-timing.js?v=17'
+import { mapBarOrigin } from './bar-mapping.js?v=17'
 
-import { beatAt, bpmAt, prepareFlexibleGrid, toClock, fromClock } from './flexible-grid.js?v=16'
-import { stemSource } from './stem-source.js?v=16'
+import { beatAt, bpmAt, prepareFlexibleGrid, toClock, fromClock } from './flexible-grid.js?v=17'
+import { stemSource } from './stem-source.js?v=17'
 
 const noAnchors=Object.freeze([])
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
@@ -285,7 +285,7 @@ async function analyzeFeatures(features, hints, alive, progress, background) {
 // A chunk is at most 1024 5ms frames (~1.73 MiB stereo at 44.1 kHz).
 function scanInWorker(audio, meta, signal, progress) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./analysis-worker.js?v=16',import.meta.url), {type:'module'})
+    const worker = new Worker(new URL('./analysis-worker.js?v=17',import.meta.url), {type:'module'})
     const {sampleRate, length, numberOfChannels} = audio
     const {bpm, offset, manualGrid, gridStatus, confidence} = meta
     const hints = {bpm, offset, manualGrid, gridStatus, confidence}

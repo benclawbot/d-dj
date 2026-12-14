@@ -1,7 +1,7 @@
 // D-DJ • one disposable audition graph, never connected to the live mixer.
 // All user positions are source seconds, not stretched transport seconds.
-import {analyzeTrack,download,matchesCatalogAudio} from './engine.js?v=16'
-import {beatAt,timeAt,bpmAt} from './flexible-grid.js?v=16'
+import {analyzeTrack,download,matchesCatalogAudio} from './engine.js?v=17'
+import {beatAt,timeAt,bpmAt} from './flexible-grid.js?v=17'
 
 const lengths=[8,16,32]
 const storeKey='d-dj:transitions-v1'

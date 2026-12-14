@@ -1,4 +1,4 @@
-import { musicalKey } from './crates.js?v=16'
+import { musicalKey } from './crates.js?v=17'
 
 // Fifth order, with the conventional relative minor/major pair in each slot.
 // Normalize written notes and Camelot codes with the same parser as filtering.

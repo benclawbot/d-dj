@@ -1,8 +1,8 @@
 // D-DJ metadata migration. Only exact file identities can reconnect preparation;
 // imported names, filenames and URLs are never used for matching or fetching.
-import {validateCollections} from './crates.js?v=16'
-import {validateAnchors} from './flexible-grid.js?v=16'
-import {normalizePhrases} from './phrase-map.js?v=16'
+import {validateCollections} from './crates.js?v=17'
+import {validateAnchors} from './flexible-grid.js?v=17'
+import {normalizePhrases} from './phrase-map.js?v=17'
 
 const FORMAT='D-DJ preparation', VERSION=1, LIMIT=8*1024*1024
 const PROFILES='d-dj:transitions-v1'

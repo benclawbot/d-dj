@@ -69,3 +69,5 @@ The [library test notes](tests/README-library.md) give the optional IndexedDB an
 - [Mixxx manual: beatgrids, cueing and the mixer](https://manual.mixxx.org/2.5/en/chapters/user_interface)
 - [AlphaTheta: tempo and beat-position sync](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-AZ/html/en/000COV_en/Beat_Sync/Beat_Sync.htm)
 - [Serato: main waveform display](https://support.serato.com/hc/en-us/articles/224969307-Main-Waveform-Display)
+
+**Multi-touch mixing:** Hold and drag separate knobs or faders with different fingers to adjust them independently. You can turn two EQ knobs together, or move the crossfader while turning a filter. Mouse and keyboard controls still work.

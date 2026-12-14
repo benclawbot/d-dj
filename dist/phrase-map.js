@@ -1,4 +1,4 @@
-import {beatAt,timeAt} from './flexible-grid.js?v=16'
+import {beatAt,timeAt} from './flexible-grid.js?v=17'
 
 // Arrangement annotations are source seconds, never playback seconds.
 // Guesses are transient. Only explicit edits go into preparation data.

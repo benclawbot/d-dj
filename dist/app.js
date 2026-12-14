@@ -1,13 +1,13 @@
-import { Engine } from './engine.js?v=16'
-import { library } from './library.js?v=16'
-import { prep as preparation } from './preparation.js?v=16'
-import { mountCrates } from './crates.js?v=16'
-import { matchLead,trackMatch } from './track-match.js?v=16'
-import { createTransitionLab } from './transition-lab.js?v=16'
-import { phraseEditor, suggestPhrases, drawPhrases, phraseCountdown } from './phrase-map.js?v=16'
-import { beatAt,timeAt } from './flexible-grid.js?v=16'
-import { mountBackup } from './ddj-backup.js?v=16'
-import { createPreparedStems } from './prepared-stems.js?v=16'
+import { Engine } from './engine.js?v=17'
+import { library } from './library.js?v=17'
+import { prep as preparation } from './preparation.js?v=17'
+import { mountCrates } from './crates.js?v=17'
+import { matchLead,trackMatch } from './track-match.js?v=17'
+import { createTransitionLab } from './transition-lab.js?v=17'
+import { phraseEditor, suggestPhrases, drawPhrases, phraseCountdown } from './phrase-map.js?v=17'
+import { beatAt,timeAt } from './flexible-grid.js?v=17'
+import { mountBackup } from './ddj-backup.js?v=17'
+import { createPreparedStems } from './prepared-stems.js?v=17'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
 const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)]
@@ -156,11 +156,13 @@ function build(id) {
   for(const knob of [...$$('.knob',mix), ...$$('.knob',fx)]) bindKnob(id,knob)
   for(const btn of $$('[data-action=kill]',mix)) btn.setAttribute('aria-label',`Kill ${btn.dataset.band} on deck ${id}`)
   for(const pad of $$('.pad',pads)) bindPad(id,pad)
+  bindTouchFader(d.volume,{vertical:true,inset:13})
   bind(d.volume,'input',()=>{
     const v=+d.volume.value/100
     engine.set(id,'volume',v)
     d.readout.textContent=v?Math.round(20*Math.log10(v))+' dB':'−∞'
   })
+  bindTouchFader(d.rate,{inset:10,allow:()=>!d.loading&&engine.state(id).loaded})
   bind(d.rate,'input',()=>{
     if(!ready(id))return
     engine.setRate(id,1+(+d.rate.value/100))
@@ -175,6 +177,97 @@ function build(id) {
   })
   bind(d.gridBpm,'keydown',ev=>{if(ev.key==='Enter')d.gridBpm.blur()})
   for(const el of [d.wave,d.mini]) bindWave(id,el)
+}
+
+// Browsers may restrict compatibility mouse events and native range dragging
+// to the first finger. Process touch contacts directly on performance controls;
+// keep Pointer Events for pen, mouse and touch-only Pointer Events browsers.
+function bindMixerDrag(el,{start,move,end,touchOnly=false}) {
+  // Each control has an owner. A second finger on another control is unrelated,
+  // and lifting or cancelling it cannot release this control.
+  let owner = null
+  const browserTouch = typeof window !== 'undefined' &&
+    ('ontouchstart' in window || (navigator.maxTouchPoints > 0 && typeof window.TouchEvent === 'function'))
+  const begin = (point,kind,id) => {
+    if(owner || start(point)===false)return false
+    owner={kind,id}
+    return true
+  }
+  const finish = (point,cancelled) => {
+    owner=null
+    end?.(point,cancelled)
+  }
+  bind(el,'pointerdown',ev=>{
+    const isTouch=ev.pointerType==='touch'
+    if(ev.button!==0 || (isTouch && browserTouch) || (touchOnly && !isTouch))return
+    if(!begin(ev,'pointer',ev.pointerId))return
+    try{el.setPointerCapture(ev.pointerId)}catch{}
+    if(touchOnly)ev.preventDefault()
+  })
+  bind(el,'pointermove',ev=>{
+    if(owner?.kind==='pointer' && owner.id===ev.pointerId)move(ev)
+  })
+  for(const type of ['pointerup','lostpointercapture','pointercancel'])bind(el,type,ev=>{
+    if(owner?.kind==='pointer' && owner.id===ev.pointerId)finish(ev,type!=='pointerup')
+  })
+  if(!browserTouch)return
+  const changed=(ev,id)=>Array.from(ev.changedTouches||[]).find(t=>t.identifier===id)
+  const listen=(name,fn)=>el.addEventListener(name,handle(fn),{passive:false})
+  listen('touchstart',ev=>{
+    const t=ev.changedTouches[0]
+    if(t && (begin(t,'touch',t.identifier)||owner?.kind==='touch'))ev.preventDefault()
+  })
+  listen('touchmove',ev=>{
+    if(owner?.kind!=='touch')return
+    const t=changed(ev,owner.id)
+    if(t){ev.preventDefault();move(t)}
+  })
+  for(const name of ['touchend','touchcancel'])listen(name,ev=>{
+    if(owner?.kind!=='touch')return
+    const t=changed(ev,owner.id)
+    if(t){ev.preventDefault();finish(t,name==='touchcancel')}
+  })
+}
+
+function bindTouchFader(el,{vertical=false,inset=0,allow=()=>true}={}) {
+  let rect, grab = 0, changedValue = false
+  const apply = point => {
+    if(!allow() || el.disabled)return
+    const min=Number(el.min||0), max=Number(el.max||100)
+    const raw=vertical ? rect.bottom-point.clientY : point.clientX-rect.left
+    const span=(vertical?rect.height:rect.width)-2*inset
+    if(span<=0 || max<=min)return
+    const before=el.value
+    el.value=String(min+(max-min)*clamp((raw-inset-grab)/span,0,1))
+    if(el.value!==before){
+      changedValue=true
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    }
+  }
+  bindMixerDrag(el,{
+    touchOnly:true,
+    start(point){
+      if(el.disabled || !allow())return false
+      rect=el.getBoundingClientRect()
+      el.dataset.touchAdjusting="true"
+      grab=0
+      changedValue=false
+      // On a slider thumb, leave its value intact until the finger moves.
+      // Tapping elsewhere on the track jumps to that value as usual.
+      const fraction=(+el.value-Number(el.min||0))/(Number(el.max||100)-Number(el.min||0))
+      const pos=vertical?rect.bottom-point.clientY:point.clientX-rect.left
+      const span=(vertical?rect.height:rect.width)-2*inset
+      const offset=pos-inset-fraction*span
+      if(Math.abs(offset)>inset)apply(point)
+      else grab=offset
+    },
+    move:apply,
+    end(_point,cancelled){
+      delete el.dataset.touchAdjusting
+      if(changedValue && !cancelled)el.dispatchEvent(new Event('change',{bubbles:true}))
+      changedValue=false
+    }
+  })
 }
 
 function bindKnob(id, knob) {
@@ -210,32 +303,29 @@ function bindKnob(id, knob) {
     else engine.set(id,key,n)
     paint(true)
   }
-  bind(knob,'pointerdown',ev=>{
-    if(active || ev.button!==0 || knob.getAttribute('aria-disabled')==='true')return
-    knob.setPointerCapture(ev.pointerId)
-    active={x:ev.clientX,y:ev.clientY,base:toDial(get()),pointer:ev.pointerId,moved:false}
-    paint(true)
-  })
-  bind(knob,'pointermove',ev=>{
-    if(!active || active.pointer!==ev.pointerId)return
-    const move=(active.y-ev.clientY)+(ev.clientX-active.x)*.45
-    if(Math.abs(move)>2) active.moved=true
-    if(!active.moved)return
-    let n=clamp(active.base+move/(ev.shiftKey?480:146),0,1)
-    if(lo<0 && Math.abs(n-.5)<.021)n=.5
-    set(fromDial(n))
-  })
-  bind(knob,'pointerup',ev=>{
-    if(active?.pointer!==ev.pointerId)return
-    if(!active.moved){
-      const now=performance.now()
-      if(tapped && now-tapped<375){set(reset);tapped=0}
-      else tapped=now
-    } else tapped=0
-    active=null
-  })
-  for(const event of ['lostpointercapture','pointercancel'])bind(knob,event,ev=>{
-    if(active?.pointer===ev.pointerId)active=null
+  bindMixerDrag(knob,{
+    start(point){
+      if(knob.getAttribute('aria-disabled')==='true')return false
+      active={x:point.clientX,y:point.clientY,base:toDial(get()),moved:false}
+      paint(true)
+    },
+    move(point){
+      if(knob.getAttribute('aria-disabled')==='true')return
+      const move=(active.y-point.clientY)+(point.clientX-active.x)*.45
+      if(Math.abs(move)>2)active.moved=true
+      if(!active.moved)return
+      let n=clamp(active.base+move/(point.shiftKey?480:146),0,1)
+      if(lo<0 && Math.abs(n-.5)<.021)n=.5
+      set(fromDial(n))
+    },
+    end(_point,cancelled){
+      if(!cancelled && !active.moved){
+        const now=performance.now()
+        if(tapped && now-tapped<375){set(reset);tapped=0}
+        else tapped=now
+      } else tapped=0
+      active=null
+    }
   })
   bind(knob,'keydown',ev=>{
     if(knob.getAttribute('aria-disabled')==='true')return
@@ -635,23 +725,22 @@ function bindWave(id,el) {
   const d=decks[id]
   let drag
   const seek=ev=>{
-    if(!drag || ev.pointerId!==drag.pointer || drag.request!==d.request || d.loading)return
+    if(!drag || drag.request!==d.request || d.loading)return
     const s=engine.state(id)
     const value=el===d.mini ? ((ev.clientX-drag.rect.left)/drag.rect.width)*s.duration :
       drag.at+(drag.x-ev.clientX)/drag.scale
     engine.seek(id,clamp(value,0,s.duration))
     invalidate(d)
   }
-  bind(el,'pointerdown',ev=>{
-    if(drag || ev.button!==0 || !ready(id))return
-    el.setPointerCapture(ev.pointerId)
-    const s=engine.state(id)
-    drag={request:d.request,pointer:ev.pointerId,x:ev.clientX,at:s.position,scale:geometry(d,s).perSecond,rect:el.getBoundingClientRect()}
-    if(el===d.mini)seek(ev)
-  })
-  bind(el,'pointermove',seek)
-  for(const event of ['pointerup','pointercancel','lostpointercapture'])bind(el,event,ev=>{
-    if(drag?.pointer===ev.pointerId){drag=null;updateControls(id);updateControls(other(id))}
+  bindMixerDrag(el,{
+    start(point){
+      if(!ready(id))return false
+      const s=engine.state(id)
+      drag={request:d.request,x:point.clientX,at:s.position,scale:geometry(d,s).perSecond,rect:el.getBoundingClientRect()}
+      if(el===d.mini)seek(point)
+    },
+    move:seek,
+    end(){drag=null;updateControls(id);updateControls(other(id))}
   })
   bind(el,'keydown',ev=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(ev.key))return
@@ -677,7 +766,7 @@ function showTempo(d,rate) {
   // below the engine's 0.25x minimum for very large positive matches.
   const range=Math.max(16,Math.ceil(Math.abs(percent)-1e-9))
   const current=Number(d.rate.max)
-  if(range>current || (range<current && document.activeElement!==d.rate && !d.rate.matches(':active'))){
+  if(range>current || (range<current && document.activeElement!==d.rate && !d.rate.matches(':active') && !d.rate.dataset?.touchAdjusting)){
     d.rate.min=String(-Math.min(75,range));d.rate.max=String(range)
   }
   d.rate.value=String(percent)
@@ -1440,6 +1529,7 @@ function setup() {
   })
   bind($('#settings'),'click',openPrefs);bind($('#meter'),'click',openPrefs)
   bind($('#credits'),'click',credits);bind($('#open-mix'),'click',takeDialog)
+  bindTouchFader($('#master'),{inset:10})
   bind($('#master'),'input',ev=>master(Number(ev.target.value)))
   const selectedLaunch=$('#launch-bars'),autoGain=$('#auto-gain')
   launchBars=Number(recall('launch-bars',1))
@@ -1457,6 +1547,7 @@ function setup() {
   zoom=Number(recall('zoom',1));if(![.5,1,2,4].includes(zoom))zoom=1
   $('#zoom').value=String(zoom)
   bind($('#cut-a'),'click',()=>cross(-100));bind($('#cut-b'),'click',()=>cross(100))
+  bindTouchFader($('#cross'),{inset:16})
   bind($('#cross'),'input',ev=>cross(Number(ev.target.value)))
   bind($('#cross'),'dblclick',()=>cross(0))
   cross(0);master(80)
