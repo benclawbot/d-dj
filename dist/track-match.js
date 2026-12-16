@@ -1,4 +1,4 @@
-import { musicalKey } from './crates.js?v=17'
+import { musicalKey } from './crates.js?v=19'
 
 // Fifth order, with the conventional relative minor/major pair in each slot.
 // Normalize written notes and Camelot codes with the same parser as filtering.
@@ -46,6 +46,15 @@ export function trackMatch(lead,candidate) {
   const compatible=relation==='same'||relation==='relative'||relation==='neighbor'
   const labelDelta=(Math.abs(delta)<.05?'0':(delta>0?'+':'')+delta.toFixed(1))+' BPM'
   const result=(tier,label,base)=>({tier,label,score:base-move*36,delta:labelDelta,relation,estimated})
+  // Predict how the incoming track will sound when synchronized. Compare
+  // relative pitch: equal rate shifts preserve an interval, Key Lock holds
+  // only its own deck, and a newly loaded track defaults to unlocked.
+  const leadRate=lead.keyLock?1:(number(lead.rate,1)>0?number(lead.rate,1):1)
+  const incomingRate=candidate.keyLock?1:target/source
+  const cents=Math.round(1200*Math.log2(incomingRate/leadRate))
+  if(compatible && Math.abs(cents)>15 && move<=.08){
+    return result('tempo','Pitch '+(cents>0?'+':'')+cents+'¢',move<=.05?1.9:1.3)
+  }
   if(compatible && move<=.045) {
     const name=estimated?'Likely key + BPM':relation==='same'?'Same key + BPM':'Key + BPM'
     return result(estimated?'close':'best',name,estimated?2.8:4+(relation==='same'?.25:0))

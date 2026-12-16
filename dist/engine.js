@@ -573,6 +573,7 @@ export class Engine {
       for (const [key,value] of Object.entries(d.params)) this.set(d.id,key,value)
     }
     this.crossfade(this.x)
+    this.onMixChange?.()
     return c
   }
   async unlock() {
@@ -810,16 +811,18 @@ export class Engine {
       source.disconnect();out.disconnect()
       if (d.voice!==voice) return
       d.pos=d.buffer.duration; d.playing=false; d.voice=null;d.sync='off';d.launchRestore=null
-      this._stopRoll(d); this._unlinkFollower(d)
+      this._stopRoll(d); this._unlinkFollower(d); this.onMixChange?.()
     }
     out.gain.setValueAtTime(0,when); out.gain.linearRampToValueAtTime(1,when+.003)
     source.start(when,pos)
     this._roll(d)
+    this.onMixChange?.()
   }
   _cancelLaunch(d) {
     if (!d.playing || d.t<=this.ctx.currentTime) return false
     this._silence(d)
     d.playing=false;d.sync='off'
+    this.onMixChange?.()
     // The queued voice has snapped to a bar and adopted the leader's rate.
     // Cancel must undo both, even if the leader was retimed mid-countdown.
     if (d.launchRestore) {
@@ -849,6 +852,7 @@ export class Engine {
       d.pos=this._position(d);this._silence(d);d.playing=false;d.sync='off';d.launchRestore=null
     }
     this._unlinkFollower(d)
+    this.onMixChange?.()
   }
   toggle(id) { this.decks[id].playing ? this.pause(id) : this.play(id) }
   setAutoGain(id,enabled) {
@@ -949,6 +953,7 @@ export class Engine {
     d.rate=rate
     if (d.voice) d.voice.source.playbackRate.setValueAtTime(d.rate,now)
     this._updateEffect(d)
+    this.onMixChange?.()
   }
   setRate(id, rate) {
     const d=this.decks[id]
@@ -1132,6 +1137,7 @@ export class Engine {
     else if(key==='filter') p.filter=clamp(finite(value),-1,1)
     else p[key]=clamp(finite(value),key==='trim'?-24:-60,12)
     if(!n) return
+    if(key==='mute'||key==='volume')this.onMixChange?.()
     if(key==='cueMonitor') ramp(n.pfl.gain,p.cueMonitor?.85:0,c)
     else if(key==='volume' || key==='mute') ramp(n.fader.gain,p.mute ? 0 : p.volume,c)
     else if(key==='trim') ramp(n.trim.gain,lin(p.trim),c)
@@ -1149,10 +1155,12 @@ export class Engine {
     const angle=(this.x+1)*Math.PI/4
     ramp(this.decks.A.nodes.cross.gain,this.x===1?0:Math.cos(angle),this.ctx)
     ramp(this.decks.B.nodes.cross.gain,this.x===-1?0:Math.sin(angle),this.ctx)
+    this.onMixChange?.()
   }
   master(value) {
     this.main=clamp(finite(value),0,1.5)
     if(this.outVolume) ramp(this.outVolume.gain,this.main,this.ctx)
+    this.onMixChange?.()
   }
   splitCue(enabled) {
     this.split=!!enabled

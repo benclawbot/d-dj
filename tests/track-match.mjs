@@ -20,7 +20,7 @@ test('known compatible key + close tempo beat tempo-only and looser candidates',
   assert.equal(close.tier,'close')
   assert.equal(clash.label,'Check key')
   assert(strong.score>close.score && close.score>clash.score)
-  assert.equal(trackMatch(lead,{id:'b',bpm:130,key:'Em'}).label,'Key fits · wider shift')
+  assert.equal(trackMatch(lead,{id:'b',bpm:130,key:'Em'}).label,'Pitch +128¢')
 })
 test('estimated keys stay estimates and unavailable BPM does not invent a recommendation',()=>{
   const lead={id:'a',bpm:140,key:'Dm',estimatedKey:true}
@@ -38,4 +38,14 @@ test('crossfade and channel state pick a stable audible reference, not a queued 
   assert.equal(matchLead(running,running,0,'B'),'B')
   assert.equal(matchLead({...running,params:{mute:true}},running,0),'B')
   assert.equal(matchLead({...running,params:{volume:0}},null,0),null)
+})
+test('Best Match compares unlocked pitch on each side, not just the source tags',()=>{
+  const lead={id:'lead',key:'Am',bpm:130,rate:1}
+  const incoming={id:'next',key:'8A',bpm:125}
+  assert.equal(trackMatch(lead,incoming).label,'Pitch +68¢')
+  assert.equal(trackMatch({...lead,rate:130/125},incoming).label,'Same key + BPM')
+  assert.equal(trackMatch({...lead,rate:130/125,keyLock:true},incoming).tier,'tempo')
+  assert.equal(trackMatch({...lead,rate:130/125},{...incoming,keyLock:true}).label,'Pitch -68¢')
+  assert.equal(trackMatch({...lead,keyLock:true},{...incoming,keyLock:true}).tier,'best')
+  assert.equal(trackMatch(lead,{...incoming,key:undefined}).label,'BPM only')
 })

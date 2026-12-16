@@ -1,6 +1,6 @@
 // D-DJ metadata migration. Only exact file identities can reconnect preparation;
 // imported names, filenames and URLs are never used for matching or fetching.
-import {validateCollections} from './crates.js?v=17'
+import {validateCollections} from './crates.js?v=19'
 import {validateAnchors} from './flexible-grid.js?v=17'
 import {normalizePhrases} from './phrase-map.js?v=17'
 
@@ -219,7 +219,7 @@ export async function restoreBackup(env,snapshot,input,preferBackup=false) {
   const fresh=await captureBackup(env)
   check(signature(snapshot)===signature(fresh),'Library changed. Open the backup again to review the new changes.')
   const plan=planRestore(fresh,input,preferBackup)
-  check(!env.prep.running&&env.canRestore(),'Stop playback, loading, imports, analysis and recording. Save your last mix before restoring.')
+  check(!env.prep.running&&env.canRestore(),'Stop playback, loading, imports, analysis and recording. Save your last mix and tracklist before restoring.')
   check(!env.onlyInSession?.(),'This session has temporary MP3s that would disappear after reload. Keep the original files and restore in a fresh session.')
   const undo=[]
   try {
@@ -251,31 +251,32 @@ export class Tracklist {
   constructor(clock=()=>performance.now()/1000){
     this.clock=clock;this.session=[];this.decks=new Map()
   }
-  observe(deck,track,state,audible) {
+  observe(deck,track,state,audible,stamp) {
     if(!track||state.loading||!state.loaded||!state.playing||state.armed){
       this.decks.delete(deck)
       return
     }
     let row=this.decks.get(deck)
-    if(!row||row.track!==track||row.peaks!==state.peaks){
-      row={track,peaks:state.peaks}
+    if(!row||row.track.id!==track.id||row.peaks!==state.peaks||row.run!==state.run){
+      row={track,peaks:state.peaks,run:state.run}
       this.decks.set(deck,row)
     }
     if(!audible)return
-    const t=this.clock()
+    const t=stamp??this.clock()
     if(!Number.isFinite(t))return
     if(!row.logged){
       this.start??=t
-      this.session.push(this.event(deck,track,state,t-this.start))
+      this.session.push(this.event(deck,track,state,t-this.start,t))
       row.logged=true
     }
-    if(this.take&&row.take!==this.take){
-      this.take.push(this.event(deck,track,state,t-this.takeStart))
+    if(this.take&&row.take!==this.take&&state.inTake!==false){
+      this.take.push(this.event(deck,track,state,t-this.takeStart,t))
       row.take=this.take
     }
   }
-  event(deck,track,state,seconds){
-    return {utc:new Date().toISOString(),seconds:Math.max(0,seconds).toFixed(3),
+  event(deck,track,state,seconds,stamp){
+    const lag=Math.max(0,(this.clock()??stamp)-stamp)
+    return {utc:new Date(Date.now()-lag*1000).toISOString(),seconds:Math.max(0,seconds).toFixed(3),
       deck,title:track.title,artist:track.artist,bpm:Number(state.effectiveBpm||state.bpm||0).toFixed(2)}
   }
   beginRecording(){this.take=[];this.takeStart=this.clock()??0}
@@ -307,8 +308,11 @@ function download(text,extension,mime){
   document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
-function csvButton(events,label='Tracklist CSV'){
-  return button(label,()=>download(tracklistCSV(events),'csv','text/csv;charset=utf-8'))
+function csvButton(events,label='Tracklist CSV',onRequested){
+  return button(label,()=>{
+    download(tracklistCSV(events),'csv','text/csv;charset=utf-8')
+    onRequested?.()
+  })
 }
 function detail(label,entries){
   const details=el('details')
@@ -395,5 +399,5 @@ export function mountBackup(env){
   }
   return {get restoring(){return restoring},open,button:()=>button('Backup & tracklist',open),
     observe:(...args)=>log.observe(...args),beginRecording:()=>log.beginRecording(),endRecording:()=>log.endRecording(),
-    tracklistButton:events=>events?.length?csvButton(events):null}
+    tracklistButton:(events,onRequested)=>events?.length?csvButton(events,undefined,onRequested):null}
 }

@@ -232,8 +232,8 @@ export class CrateStore {
     this.pairKeys=new Set(this.pairs.map(pair=>JSON.stringify(pair)))
     this.save()
   }
-  observe(deck,state,track){
-    // Called on every frame: no writes/rebuilds until genuine playback.
+  observe(deck,state,track,audible){
+    // Track changes even on a silent deck. Defer writes until it is audible.
     const id=track?.id
     let seen=this.decks.get(deck)
     if(!id||state.loading||!state.loaded)return false
@@ -241,7 +241,7 @@ export class CrateStore {
       seen={id,peaks:state.peaks,played:false}
       this.decks.set(deck,seen)
     }
-    if(!state.playing||state.armed||seen.played)return false
+    if(!audible||!state.playing||state.armed||seen.played)return false
     seen.played=true
     if(!this.played.has(id)){this.played.add(id);this.saveSession()}
     this.history=[id,...omit(this.history,id)].slice(0,HISTORY)
@@ -359,7 +359,7 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
       if(!store.list(scope).some(id=>available.has(id)))return 'Tracks in this list are unavailable. Check your connection or reimport the MP3s.'
       return 'No matches. Clear search or select another list.'
     }
-    if(scope==='history')return 'Tracks appear here when playback starts.'
+    if(scope==='history')return 'Tracks appear here when they reach the master output.'
     if(scope==='queue')return 'Tap ••• on a track and choose Add to Up next.'
     return 'Pick All tracks, then tap ••• to add a track to this crate.'
   }
@@ -640,6 +640,14 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
     box.append(el('h3','My crates'),membership,create,status)
     return box
   }
+  let deferred=false
+  function refreshHistory(){
+    deferred=false
+    refresh()
+    if(activeQueue?.line.isConnected)activeQueue.paintQueue()
+    if(scope==='queue'||scope==='history'||store.find(scope)?.rules?.played)redraw()
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&deferred)refreshHistory()})
   refresh()
   return {
     filter:rows=>store.filter(rows,scope,filters),empty,actions,decoratePair,pairButton,
@@ -651,11 +659,10 @@ export function mountCrates({root,tracks,redraw,toast,openSheet,analyze,selectSo
     },
     reset(){scope='all';filters={};refresh()},
     forget(id){store.forget(id);changed()},
-    observe(deck,state,track){
-      if(store.observe(deck,state,track)){
-        refresh()
-        if(activeQueue?.line.isConnected)activeQueue.paintQueue()
-        if(scope==='queue'||scope==='history'||store.find(scope)?.rules?.played)redraw()
+    observe(deck,state,track,audible){
+      if(store.observe(deck,state,track,audible)){
+        if(document.hidden)deferred=true
+        else refreshHistory()
       }
     }
   }

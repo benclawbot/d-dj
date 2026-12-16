@@ -1,12 +1,13 @@
-import { Engine } from './engine.js?v=17'
+import { monitorPlayback } from './playback-journal.js?v=19'
+import { Engine } from './engine.js?v=19'
 import { library } from './library.js?v=17'
 import { prep as preparation } from './preparation.js?v=17'
-import { mountCrates } from './crates.js?v=17'
-import { matchLead,trackMatch } from './track-match.js?v=17'
+import { mountCrates } from './crates.js?v=19'
+import { matchLead,trackMatch } from './track-match.js?v=19'
 import { createTransitionLab } from './transition-lab.js?v=17'
 import { phraseEditor, suggestPhrases, drawPhrases, phraseCountdown } from './phrase-map.js?v=17'
 import { beatAt,timeAt } from './flexible-grid.js?v=17'
-import { mountBackup } from './ddj-backup.js?v=17'
+import { mountBackup } from './ddj-backup.js?v=19'
 import { createPreparedStems } from './prepared-stems.js?v=17'
 
 const $ = (selector, parent = document) => parent.querySelector(selector)
@@ -42,7 +43,7 @@ const glyph = (d, className='') => `<svg viewBox="0 0 24 24" aria-hidden="true" 
 const playSvg = glyph('M6 4L20 12L6 20Z','play-icon') + glyph('M6 4H10V20H6ZM14 4H18V20H14Z','pause-icon')
 let nextDeck = 'A', launchBars=1, prep, crateUI, prepMonitor, warnedPrepStorage=false
 const knobs = new Map()
-let lab, backup, stems, stopGridClick, imports=0, output=.8
+let lab, backup, stems, stopGridClick, imports=0
 let zoom = 1, toastTimer = 0, frame = 0, source = 'all', sortBy = 0, lastFXPanel = 'fx', lastTake = null
 
 // Only remove a queued-entry notice if it still belongs to this deck.
@@ -778,15 +779,8 @@ function render(id,s) {
   if(d.loading || s.loading){
     if(d.peak!==0){d.peak=0;d.led.style.clipPath='inset(100% 0 0 0)'}
     if(d.phrase)d.phrase.hidden=true
-    if(backup)backup.observe(id,d.track,s,false)
     d.wasPlaying=d.wasArmed=d.dirty=false
     return false
-  }
-  crateUI?.observe(id,s,d.track)
-  if(backup){
-    const send=id==='A'?1-engine.x:1+engine.x
-    const audible=s.playing&&!s.params?.mute&&output>0&&send>1e-5&&s.params?.volume>0&&s.level>.001
-    backup.observe(id,d.track,s,audible)
   }
   if(s.armed && d.queueCaption)put(d.queueCaption,launchBars===1?'NEXT BAR':`${launchBars}-BAR · ${Math.max(1,Math.ceil(s.launchIn||0))}s`)
   const tick=Math.floor(s.position*100)
@@ -1310,18 +1304,21 @@ function refreshMatches(a,b,force=false) {
   const bpm=track?Math.round(live.effectiveBpm*10)/10:0
   const name=track?.title||''
   const active=[a.playing?decks.A.track?.id:'',b.playing?decks.B.track?.id:'']
-  const sig=[pick,track?.id,bpm,track?.key,+Boolean(track?.estimatedKey),...active].join('|')
+  const incoming=pick==='A'?b:a
+  const lockedId=pick&&incoming.keyLock?decks[other(pick)]?.track?.id:null
+  const rate=track&&!live.keyLock?live.effectiveBpm/(live.sourceBpm||live.bpm||live.effectiveBpm):1
+  const sig=[pick,track?.id,bpm,track?.key,+Boolean(track?.estimatedKey),+!!live.keyLock,rate.toFixed(4),lockedId,...active].join('|')
   if(!force&&sig===matchSignature)return
   matchDeck=pick;matchSignature=sig
-  const basis=track?{id:track.id,bpm,key:track.key,estimatedKey:track.estimatedKey}:null
+  const basis=track?{id:track.id,bpm:live.effectiveBpm,rate,keyLock:live.keyLock,key:track.key,estimatedKey:track.estimatedKey}:null
   if(matchHeader){
     matchHeader.hidden=!basis && sortBy!==1
     put(matchHeader,basis?`${pick} · ${name} · ${bpm.toFixed(1)} BPM`:'Start a deck to see best matches')
-    matchHeader.title=basis?'Compared with the deck sent to master. Key depends on track tags and estimates.':''
+    matchHeader.title=basis?'Compared with the deck sent to master. Pitch shows the relative shift after sync in cents. Key depends on track tags and estimates.':''
     matchHeader.setAttribute('aria-label',basis?`Matching against deck ${pick}: ${name}, ${bpm} BPM`:'Start a deck to see best matches')
   }
   for(const item of matchRows){
-    const m=active.includes(item.track.id)?null:trackMatch(basis,item.track)
+    const m=active.includes(item.track.id)?null:trackMatch(basis,lockedId===item.track.id?{...item.track,keyLock:true}:item.track)
     item.score=m?.score||0
     const tier=m?.tier||''
     if(item.row.dataset.match!==tier)item.row.dataset.match=tier
@@ -1439,23 +1436,47 @@ async function importTracks(files) {
   }finally{imports--;$('#files').value=''}
 }
 
-let sessionStart=0, busy=false
-function takeDialog() {
-  if(!lastTake)return
+let sessionStart=0, busy=false, journal, takeToken, takeSerial=0
+const unsavedTake=()=>!!lastTake&&(!lastTake.saved||(!!lastTake.tracklist?.length&&!lastTake.csvSaved))
+function guardExit(ev){
+  if(busy||engine.recording||unsavedTake()){ev.preventDefault();ev.returnValue=''}
+}
+function takeDialog(replace=false) {
+  const take=lastTake
+  if(!take)return
   const player=create('audio')
-  player.controls=true;player.src=lastTake.url
+  player.controls=true;player.src=take.url
   $('#sheet').addEventListener('close',()=>{player.pause();player.removeAttribute('src');player.load()},{once:true})
   const save=create('a','Save MP3','hardware ivory')
-  save.href=lastTake.url;save.download=lastTake.name
-  bind(save,'click',()=>{if(lastTake?.url===save.href)lastTake.saved=true})
+  save.href=take.url;save.download=take.name
   const files=create('div','','audition-actions');files.append(save)
-  const tracklist=backup?.tracklistButton?.(lastTake.tracklist)
+  const message=create('p','')
+  function update(){
+    const missing=[!take.saved&&'MP3',take.tracklist?.length&&!take.csvSaved&&'tracklist CSV'].filter(Boolean)
+    message.textContent=missing.length?'Save the '+missing.join(' and ')+' before replacing this mix or leaving D-DJ.':'Check your downloads before replacing this mix.'
+    if(replace)again.textContent=missing.length?'Discard unsaved & record':'Record next take'
+  }
+  bind(save,'click',ev=>{if(!ev.defaultPrevented){take.saved=true;update()}})
+  const tracklist=backup?.tracklistButton?.(take.tracklist,()=>{take.csvSaved=true;update()})
   if(tracklist)files.append(tracklist)
-  openSheet('Mix recorded',create('p','Listen back or save your MP3. Save it before recording another take or closing D-DJ.'),player,files)
+  const again=create('button','','hardware')
+  if(replace){
+    const cancel=create('button','Cancel','hardware')
+    bind(cancel,'click',()=>$('#sheet').close())
+    bind(again,'click',()=>{
+      if(take!==lastTake||busy||engine.recording)return
+      $('#sheet').close()
+      return record(false,take)
+    })
+    files.append(cancel,again)
+  }
+  update()
+  openSheet(replace?'Keep your last mix?':'Mix recorded',message,player,files)
 }
-async function record(stop=false) {
+async function record(stop=false,approved=null) {
   if(backup?.restoring)return toast('Wait for library restore to finish.')
   if(busy)return
+  if(!stop&&unsavedTake()&&approved!==lastTake)return takeDialog(true)
   busy=true
   const btn=$('#rec')
   btn.disabled=true
@@ -1464,15 +1485,19 @@ async function record(stop=false) {
       lab?.close()
       await engine.record()
       backup?.beginRecording?.()
+      takeToken=++takeSerial; journal?.begin(takeToken)
       sessionStart=performance.now();wake();press(btn,true);btn.setAttribute('aria-label','Stop recording')
       toast('Recording the master · 90 min maximum')
     } else {
       put($('#rec-label'),'SAVE')
-      const tracklist=backup?.endRecording?.()
-      const blob=await engine.stopRecording()
+      const drain=journal?.end()
+      let tracklist,blob
+      try{blob=await engine.stopRecording()}
+      finally{await drain;tracklist=backup?.endRecording?.();takeToken=undefined}
+      // Preserve both prior files even if the encoder or URL creation fails.
+      const url=URL.createObjectURL(blob)
       if(lastTake)URL.revokeObjectURL(lastTake.url)
-      lastTake={url:URL.createObjectURL(blob),name:'D-DJ-'+new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')+'.mp3'}
-      lastTake.tracklist=tracklist
+      lastTake={url,tracklist,name:'D-DJ-'+new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')+'.mp3'}
       $('#latest-mix').hidden=false
       takeDialog()
     }
@@ -1488,7 +1513,7 @@ function cross(value) {
 }
 function master(value) {
   $('#master').value=String(value)
-  output=value/100;engine.master(output)
+  engine.master(value/100)
   put($('#master-value'),value+'%');put($('#output-label'),value+'%')
 }
 function keyCommand(ev) {
@@ -1528,7 +1553,7 @@ function setup() {
     if(evt.clientX<box.left||evt.clientX>box.right||evt.clientY<box.top||evt.clientY>box.bottom)modal.close()
   })
   bind($('#settings'),'click',openPrefs);bind($('#meter'),'click',openPrefs)
-  bind($('#credits'),'click',credits);bind($('#open-mix'),'click',takeDialog)
+  bind($('#credits'),'click',credits);bind($('#open-mix'),'click',()=>takeDialog())
   bindTouchFader($('#master'),{inset:10})
   bind($('#master'),'input',ev=>master(Number(ev.target.value)))
   const selectedLaunch=$('#launch-bars'),autoGain=$('#auto-gain')
@@ -1554,7 +1579,7 @@ function setup() {
   bind($('#rec'),'click',()=>record(engine.recording))
   engine.onKeyLockError=(id,message)=>{updateControls(id);toast(`${id} · ${message}`,5000)}
   engine.onRecordingEnd=handle(()=>record(true))
-  bind(window,'beforeunload',ev=>{if(engine.recording){ev.preventDefault();ev.returnValue=''}})
+  bind(window,'beforeunload',guardExit)
   const full=$('#fullscreen')
   if(!document.fullscreenEnabled && !document.webkitFullscreenEnabled)full.hidden=true
   bind(full,'click',async()=>{
@@ -1591,6 +1616,12 @@ function setup() {
   })
   wake()
 }
+function observePlayback(event){
+  const state={loaded:true,playing:true,peaks:event.load,run:event.run,effectiveBpm:event.bpm,
+    inTake:event.take>0&&event.take===takeToken}
+  backup.observe(event.id,event.track,state,true,event.at)
+  crateUI.observe(event.id,state,event.track,true)
+}
 async function boot() {
   setup()
   await library.init()
@@ -1604,8 +1635,9 @@ async function boot() {
   crateUI=mountCrates({root:$('#crate'),tracks:()=>library.list(),redraw:scheduleRows,toast,openSheet,analyze:analyzeCrate,
     selectSource:which=>setSource(which),reference:()=>matchDeck?decks[matchDeck]?.track:null})
   backup=mountBackup({library,prep,crateUI,openSheet,toast,clock:()=>engine.ctx?.currentTime,
-    canRestore:()=>!isLive()&&(!lastTake||lastTake.saved)&&!imports&&!ids.some(id=>decks[id].loading),
+    canRestore:()=>!isLive()&&!unsavedTake()&&!imports&&!ids.some(id=>decks[id].loading),
     onlyInSession:()=>library.list().filter(t=>t.temporary).length})
+  journal=monitorPlayback(engine,observePlayback)
   $('#backup-slot').append(backup.button())
   drawRows()
   applyPrepSummaries().catch(report)

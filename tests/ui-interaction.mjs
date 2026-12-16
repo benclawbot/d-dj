@@ -3,6 +3,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
+import {CrateStore} from '../dist/crates.js'
+import {monitorPlayback} from '../dist/playback-journal.js'
+import {Tracklist} from '../dist/ddj-backup.js'
 const src=readFileSync(new URL('../dist/app.js',import.meta.url),'utf8')
   .replace(/^import .*$/gm,'').replace(/boot\(\)\.catch\(report\)\s*$/,'')
 function element(){
@@ -22,14 +25,15 @@ function setup(){
     seek:(id,t)=>seeks.push([id,t])
   }
   const sandbox={
-    Engine:class {constructor(){return engine}},navigator:{},
+    Engine:class {constructor(){return engine}},monitorPlayback,navigator:{},
     document:{querySelector:q=>({'#station':station,'#toast':toast})[q],querySelectorAll:()=>[]},
     matchMedia:()=>({matches:false}),requestAnimationFrame:()=>1,setTimeout:()=>1,clearTimeout(){}
   }
   runInNewContext(src+`
     updateControls=()=>{}
     detailed=overview=()=>{}
-    Object.assign(globalThis,{decks,keyCommand,action,render,bindWave,toast})
+    Object.assign(globalThis,{decks,keyCommand,action,render,bindWave,toast,
+      connect:(crates,list)=>{crateUI=crates;backup=list;journal=monitorPlayback(engine,observePlayback)}})
   `,sandbox)
   for(const id of ['A','B']){
     states[id]={loaded:true,gridReady:true,armed:false,playing:false,bpm:120,rate:1,effectiveBpm:120,
@@ -41,6 +45,46 @@ function setup(){
   }
   return {...sandbox,notice:toast,station,states,engine,clicks,seeks}
 }
+test('Up Next, History and the tracklist all wait for audible master output on either deck',()=>{
+  for(const id of ['A','B']){
+    const {decks,states,engine,render,connect}=setup()
+    const store=new CrateStore(),list=new Tracklist(()=>1)
+    const track=decks[id].track={id:'incoming',title:'Incoming'}
+    store.toggle('queue',track.id)
+    engine.ctx={currentTime:1,state:'running'}
+    engine.decks={A:{nodes:{}},B:{nodes:{}}}
+    engine.x=id==='A'?1:-1
+    engine.main=.8
+    const s=engine.decks[id]=Object.assign(states[id],{nodes:{},token:1,metadata:track,t:0,playing:true,level:.2,params:{volume:1,mute:false}})
+    connect(store,list)
+    s.playing=false
+    engine.onMixChange()
+    s.playing=true
+    engine.x=0
+    const base={...s}
+    for(const patch of [{t:2},{level:0},{params:{mute:true,volume:1}},{params:{volume:0}}]){
+      Object.assign(s,base,patch)
+      engine.onMixChange()
+    }
+    Object.assign(s,base)
+    engine.main=0
+    engine.onMixChange()
+    assert.deepEqual(store.queue,[track.id])
+    assert.deepEqual(store.history,[])
+    assert(!store.wasPlayed(track.id))
+    assert.equal(list.session.length,0)
+    engine.main=.8
+    render(id,s) // redraw alone is not a play
+    assert.deepEqual(store.queue,[track.id])
+    engine.onMixChange()
+    engine.onMixChange()
+    assert.deepEqual(store.queue,[])
+    assert.deepEqual(store.history,[track.id])
+    assert(store.wasPlayed(track.id))
+    assert.equal(list.session.length,1)
+  }
+})
+
 test('Grid warning is separate from the track picker; blocked Play focuses the unresolved deck',()=>{
   const {decks,action,states,station,notice,clicks}=setup()
   assert.match(src,/class="lane-browse"[^>]*data-action="browse"[^]*?<\/button>\s*<button class="grid-hint" data-action="editgrid"/)
