@@ -1,6 +1,6 @@
 # D-DJ
 
-[![D-DJ dual-deck console banner](assets/hero.svg)](https://d-dj.benclawbot.chatgpt.site/)
+[![D-DJ dual-deck console banner](assets/project-house-creative-hero.webp)](https://d-dj.benclawbot.chatgpt.site/)
 
 **A two-deck DJ console for phones and desktop browsers.** The beatgrids are the centerpiece: two stacked waveforms, a common playhead, and no virtual turntables.
 
